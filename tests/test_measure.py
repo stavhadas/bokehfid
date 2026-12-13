@@ -11,6 +11,7 @@ from bokehfid.measure import (
     effective_blur_error,
     measure_disc,
     measure_effective_blur,
+    measure_effective_blur_boxes,
     measure_effective_blur_grid,
 )
 
@@ -144,3 +145,18 @@ def test_grid_agrees_with_single_box():
                 assert result[name][r, c] == pytest.approx(single[name], abs=1e-6)
     np.testing.assert_allclose(result["d_eff"][:, 0], 7, atol=0.5)
     np.testing.assert_allclose(result["d_eff"][:, 2], 15, atol=0.5)
+
+
+def test_boxes_agree_with_single_box_for_several_outputs():
+    sharp = texture(128)
+    outs = [disc_blur(sharp, 5), disc_blur(sharp, 18)]
+    boxes = [(0, 0, 40, 32), (70, 60, 128, 128)]
+    d_grid = np.arange(0, 30.5, 0.5)
+    result = measure_effective_blur_boxes(sharp, outs, boxes, d_grid)
+    for j, out in enumerate(outs):
+        for k, box in enumerate(boxes):
+            single = measure_effective_blur(sharp, out, box, d_grid)
+            np.testing.assert_allclose(result[j][k]["err_curve"], single["err_curve"], atol=1e-12)
+            assert result[j][k]["d_eff"] == pytest.approx(single["d_eff"], abs=1e-6)
+    with pytest.raises(ValueError):
+        measure_effective_blur_boxes(sharp, outs, [(100, 100, 140, 120)], d_grid)

@@ -289,39 +289,64 @@ def measure_effective_blur(aif_lin, out_lin, box, d_grid=None) -> dict:
     }
 
 
+def measure_effective_blur_boxes(aif_lin, outs_lin, boxes, d_grid=None) -> list[list[dict]]:
+    """:func:`measure_effective_blur` for many boxes of many outputs of one sharp image.
+
+    Gives the same results, but blurs the whole sharp image once per diameter and fits every box
+    of every output from it.
+
+    Args:
+        aif_lin: whole sharp (all-in-focus) image.
+        outs_lin: list of blurred images of the same shape, e.g. one per lens setting.
+        boxes: list of (x0, y0, x1, y1) regions.
+        d_grid: increasing diameters to try (default DEFAULT_D_GRID).
+
+    Returns:
+        result[j][k], the dict of :func:`measure_effective_blur` for output j and box k.
+    """
+    aif = np.asarray(aif_lin, dtype=np.float64)
+    outs = [np.asarray(out, dtype=np.float64) for out in outs_lin]
+    for out in outs:
+        if aif.shape != out.shape:
+            raise ValueError(f"images differ in shape: {aif.shape} and {out.shape}")
+    for x0, y0, x1, y1 in boxes:
+        if not (0 <= x0 < x1 <= aif.shape[1] and 0 <= y0 < y1 <= aif.shape[0]):
+            raise ValueError(f"box {(x0, y0, x1, y1)} does not fit in {aif.shape[:2]}")
+    grid = _grid(d_grid)
+    windows = [(slice(y0, y1), slice(x0, x1)) for x0, y0, x1, y1 in boxes]
+
+    blurrer = _Blurrer(aif, grid[-1])
+    errors = np.empty((len(grid), len(outs), len(windows)))
+    for i, d in enumerate(grid):
+        blurred = blurrer.blur(d) if _kernel_half(d) else aif
+        for j, out in enumerate(outs):
+            for k, window in enumerate(windows):
+                errors[i, j, k] = _fit_mse(blurred[window], out[window])
+
+    energies = [_texture_energy(aif[window]) for window in windows]
+    results = []
+    for j in range(len(outs)):
+        row = []
+        for k, energy in enumerate(energies):
+            d_eff, confidence = _best_diameter(grid, errors[:, j, k])
+            row.append({"d_eff": d_eff, "err_curve": errors[:, j, k].copy(),
+                        "confidence": confidence, "texture_energy": energy})
+        results.append(row)
+    return results
+
+
 def measure_effective_blur_grid(aif_lin, out_lin, patch: int = 64, stride: int = 64,
                                 d_grid=None) -> dict:
     """:func:`measure_effective_blur` for every patch of a regular grid.
-
-    Gives the same results, but blurs the whole image once per diameter and fits all patches
-    from it.
 
     Returns:
         d_eff, confidence and texture_energy, each a (rows, columns) array. Entry [r, c] is the
         patch whose top-left pixel is (x, y) = (c * stride, r * stride).
     """
-    aif, out = np.asarray(aif_lin, dtype=np.float64), np.asarray(out_lin, dtype=np.float64)
-    if aif.shape != out.shape:
-        raise ValueError(f"images differ in shape: {aif.shape} and {out.shape}")
-    grid = _grid(d_grid)
-    tops = range(0, aif.shape[0] - patch + 1, stride)
-    lefts = range(0, aif.shape[1] - patch + 1, stride)
-    windows = [[(slice(y, y + patch), slice(x, x + patch)) for x in lefts] for y in tops]
-
-    blurrer = _Blurrer(aif, grid[-1])
-    errors = np.empty((len(grid), len(tops), len(lefts)))
-    for i, d in enumerate(grid):
-        blurred = blurrer.blur(d) if _kernel_half(d) else aif
-        for r, row in enumerate(windows):
-            for c, window in enumerate(row):
-                errors[i, r, c] = _fit_mse(blurred[window], out[window])
-
-    result = {name: np.zeros((len(tops), len(lefts)))
-              for name in ("d_eff", "confidence", "texture_energy")}
-    for r, row in enumerate(windows):
-        for c, window in enumerate(row):
-            d_eff, confidence = _best_diameter(grid, errors[:, r, c])
-            result["d_eff"][r, c] = d_eff
-            result["confidence"][r, c] = confidence
-            result["texture_energy"][r, c] = _texture_energy(aif[window])
-    return result
+    height, width = np.shape(aif_lin)[:2]
+    tops = range(0, height - patch + 1, stride)
+    lefts = range(0, width - patch + 1, stride)
+    boxes = [(x, y, x + patch, y + patch) for y in tops for x in lefts]
+    fits = measure_effective_blur_boxes(aif_lin, [out_lin], boxes, d_grid)[0]
+    return {name: np.array([fit[name] for fit in fits]).reshape(len(tops), len(lefts))
+            for name in ("d_eff", "confidence", "texture_energy")}
