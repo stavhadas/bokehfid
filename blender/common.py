@@ -8,6 +8,7 @@ gives a plausible looking file rather than an error.
 """
 
 import shutil
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -17,6 +18,10 @@ import numpy as np
 
 import layout
 from bokehfid.io import linear_to_srgb, save_run_meta
+
+# Otherwise messages still in Python's buffer are lost when Blender crashes, and the log does not
+# show how far the script got.
+sys.stdout.reconfigure(line_buffering=True)
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_SAMPLES = 512
@@ -72,6 +77,8 @@ def setup_scene(seed: int, samples: int = DEFAULT_SAMPLES,
     scene.render.resolution_percentage = 100
     scene.render.film_transparent = False
     scene.render.dither_intensity = 0.0
+    # The GPU compositor needs a graphics context, which a headless container may not provide.
+    scene.render.compositor_device = "CPU"
 
     scene.view_settings.view_transform = "Standard"
     scene.view_settings.look = "None"
@@ -130,6 +137,7 @@ def _render_still(scene, out_dir: Path, name: str) -> float:
     exr.unlink(missing_ok=True)
     png.unlink(missing_ok=True)
 
+    print(f"rendering {name} ...")
     start = time.perf_counter()
     bpy.ops.render.render(write_still=False)
     elapsed = time.perf_counter() - start
@@ -186,6 +194,7 @@ def render_depth(scene, out_dir: Path) -> float:
     """
     target = out_dir / "depth.exr"
     target.unlink(missing_ok=True)
+    print("rendering depth ...")
     scene.camera.data.dof.use_dof = False
     scene.view_layers[0].use_pass_z = True
     samples = scene.cycles.samples

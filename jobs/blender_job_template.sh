@@ -13,4 +13,12 @@ if [ ! -f blender.sh ]; then
     echo "ERROR: ./blender.sh is missing. Run: bash scripts/install_blender.sh" >&2
     exit 1
 fi
-exec bash blender.sh -b -P "$@"
+status=0
+bash blender.sh -b -P "$@" || status=$?
+# A crash report is written inside the job's container, which is gone once the job ends.
+crash="${TMPDIR:-/tmp}/blender.crash.txt"
+if [ "$status" -ne 0 ] && [ -f "$crash" ]; then
+    echo "===== $crash (exit status $status) ====="
+    cat "$crash"
+fi
+exit "$status"
