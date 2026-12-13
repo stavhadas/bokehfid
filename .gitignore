@@ -25,6 +25,9 @@ third_party/*
 *.safetensors
 *.pt
 
+# Blender wrapper written by scripts/install_blender.sh (holds cluster paths)
+/blender.sh
+
 # Blender temp files
 *.blend1
 *.blend2
