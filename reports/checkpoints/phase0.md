@@ -32,6 +32,10 @@ tmpfs          tmpfs    4.0K     0  4.0K   0% /proc/acpi
   submitted jobs could not resolve huggingface.co, so models must already be in HF_HOME
 - conda/mamba available? module system? conda is the config system
 - Can we run Blender there? (needs no root: we use the portable Linux tarball) yes
+  Blender 5.2.5 LTS in ~/blender (scripts/install_blender.sh), run through jobs/blender_job_template.sh
+  in submitted jobs. Cycles uses CUDA (OptiX fails to initialize, error 7804); driver 590.48.01.
+  The first GPU render took 208 s, the next job's 0.9 s (256x256, 64 samples), so it was a
+  one-time cost. In the interactive shell `blender --version` hangs (cause unknown).
 
 RESULTS
 - runtime per image, 28 steps, 1024x1024: tiled (9 tiles) 110 s (3.90 s/step), untiled 51 s
