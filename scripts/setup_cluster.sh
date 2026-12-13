@@ -35,8 +35,17 @@ if [ ! -f "$GENFOCUS_DIR/requirements.txt" ]; then
 fi
 # The torch pins are repeated so that no requirement can silently replace torch.
 # accelerate is imported by Genfocus/pipeline/flux.py but not listed upstream.
-"$PY" -m pip install -r "$GENFOCUS_DIR/requirements.txt" accelerate "${TORCH_PINS[@]}" \
-    --extra-index-url "$TORCH_INDEX"
+# The container has no libGL.so.1, which opencv-python needs, so we install the
+# headless build instead (same cv2 module, no GUI). Both share the cv2 folder, so
+# if the GUI build is there, remove both before installing.
+if "$PY" -m pip show -q opencv-python > /dev/null 2>&1; then
+    "$PY" -m pip uninstall -y opencv-python opencv-python-headless
+fi
+REQUIREMENTS="$(mktemp)"
+tr -d '\r' < "$GENFOCUS_DIR/requirements.txt" | grep -vx 'opencv-python' > "$REQUIREMENTS"
+"$PY" -m pip install -r "$REQUIREMENTS" opencv-python-headless accelerate \
+    "${TORCH_PINS[@]}" --extra-index-url "$TORCH_INDEX"
+rm -f "$REQUIREMENTS"
 "$PY" -m pip install -e ".[dev]"
 
 step "4/7 HF_HOME"
@@ -101,6 +110,9 @@ if not torch.cuda.is_available():
 gpu = torch.cuda.get_device_properties(0)
 print("device:", gpu.name)
 print(f"memory: {gpu.total_memory / 1024**3:.1f} GiB")
+if gpu.total_memory < 70 * 1024**3:
+    print("WARNING: this session has only part of the A100. BokehNet needs about 45 GB:")
+    print("         run it in a job with a whole GPU (-g 1).")
 
 # Fail here, not in Step 5, if something Genfocus imports is broken.
 import cv2
