@@ -1,9 +1,12 @@
 import json
 
 import numpy as np
+import pytest
 
+from bokehfid import io
 from bokehfid.io import (
     linear_to_srgb,
+    load_depth,
     load_image_float,
     save_png,
     save_run_meta,
@@ -47,3 +50,30 @@ def test_run_meta(tmp_path):
     assert record["levels"] == [0, 10]
     assert record["out"] == tmp_path.as_posix()
     assert "git_commit" in record
+
+
+def _scene(tmp_path, planar):
+    meta = {"z_pass_is_planar": planar,
+            "camera": {"f_mm": 50.0, "sensor_mm": 36.0, "width_px": 8, "height_px": 8}}
+    (tmp_path / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
+    return tmp_path
+
+
+@pytest.mark.parametrize("planar", [True, False])
+def test_load_depth(tmp_path, monkeypatch, planar):
+    stored = np.full((8, 8, 3), 3.0, dtype=np.float32)
+    stored[0, 0] = 1e10
+    monkeypatch.setattr(io, "load_exr", lambda path: stored)
+    depth = load_depth(_scene(tmp_path, planar))
+    assert depth.shape == (8, 8) and depth.dtype == np.float32
+    assert np.isinf(depth[0, 0])
+    if planar:
+        assert np.all(depth.ravel()[1:] == 3.0)
+    else:
+        # Ray distances: planar depth is shorter, more so away from the centre.
+        assert depth[0, 7] < depth[3, 3] < 3.0
+
+
+def test_load_depth_needs_the_pass_type(tmp_path):
+    with pytest.raises(ValueError):
+        load_depth(_scene(tmp_path, None))

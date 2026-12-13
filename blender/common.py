@@ -17,7 +17,7 @@ import bpy
 import numpy as np
 
 import layout
-from bokehfid.io import linear_to_srgb, save_run_meta
+from bokehfid.io import NO_HIT_DEPTH, linear_to_srgb, save_run_meta
 
 # Otherwise messages still in Python's buffer are lost when Blender crashes, and the log does not
 # show how far the script got.
@@ -26,8 +26,10 @@ sys.stdout.reconfigure(line_buffering=True)
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_SAMPLES = 512
 DEFAULT_FILTER_WIDTH_PX = 0.01
-# The depth pass holds about 1e10 where a ray hits nothing.
-NO_HIT_DEPTH = 1e9
+# Checked by experiment (check_depth_pass.py, Blender 5.2.5): a flat wall facing the camera at 3 m
+# reads 3.0000 m at the centre, an edge and two corners. Recorded in every meta.json, and applied
+# by bokehfid.io.load_depth.
+Z_PASS_IS_PLANAR = True
 
 
 def enable_gpu() -> str:
@@ -189,8 +191,8 @@ def render_dof(scene, out_dir: Path, focus_m: float, fstop: float) -> float:
 def render_depth(scene, out_dir: Path) -> float:
     """Write the Z pass, depth of field off, to depth.exr (float32). Returns the render time.
 
-    Whether the pass holds planar depth or distance along the ray is decided by experiment in
-    Phase 1 Step 4; the file holds the pass unchanged.
+    The file holds the pass unchanged: planar depth (see Z_PASS_IS_PLANAR), and about 1e10 where
+    a ray hits nothing. Read it with bokehfid.io.load_depth.
     """
     target = out_dir / "depth.exr"
     target.unlink(missing_ok=True)
@@ -262,7 +264,6 @@ def write_meta(out_dir: Path, settings: dict, seed: int, configs: list[dict], as
         "render": settings,
         "blender_version": bpy.app.version_string,
         "assets": assets,
-        # Set once Phase 1 Step 4 has checked it.
-        "z_pass_is_planar": None,
+        "z_pass_is_planar": Z_PASS_IS_PLANAR,
     }
     save_run_meta(out_dir / "meta.json", meta)
