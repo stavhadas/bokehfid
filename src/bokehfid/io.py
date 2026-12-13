@@ -7,11 +7,15 @@ import subprocess
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
+
+# PIL is imported inside the two functions that need it: Blender's Python has numpy but not PIL,
+# and the Blender scripts use the rest of this module.
 
 
 def save_png(path, img_float01):
     """Save an HxW or HxWx3 float image in [0, 1] as an 8-bit PNG (values are clipped)."""
+    from PIL import Image
+
     img = np.asarray(img_float01)
     img8 = np.round(np.clip(img, 0.0, 1.0) * 255.0).astype(np.uint8)
     path = Path(path)
@@ -21,6 +25,8 @@ def save_png(path, img_float01):
 
 def load_image_float(path):
     """Load an image as float32 HxWx3 RGB in [0, 1]. Values stay sRGB-encoded."""
+    from PIL import Image
+
     with Image.open(path) as im:
         return np.asarray(im.convert("RGB"), dtype=np.float32) / 255.0
 

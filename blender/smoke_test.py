@@ -4,13 +4,20 @@ Run:  bash jobs/blender_job_template.sh blender/smoke_test.py
 Writes runs/phase1/smoke.png and prints the device list and the render time.
 """
 
+import sys
 import time
 from pathlib import Path
 
-import bpy
-from mathutils import Vector
+REPO_ROOT = Path(__file__).resolve().parents[1]
+# Blender's Python sees neither this folder nor the project package by itself.
+sys.path[:0] = [str(REPO_ROOT / "blender"), str(REPO_ROOT / "src")]
 
-OUTPUT = Path(__file__).resolve().parents[1] / "runs" / "phase1" / "smoke.png"
+import bpy  # noqa: E402
+from mathutils import Vector  # noqa: E402
+
+from common import enable_gpu  # noqa: E402
+
+OUTPUT = REPO_ROOT / "runs" / "phase1" / "smoke.png"
 RESOLUTION = 256
 SAMPLES = 64
 
@@ -34,26 +41,6 @@ def build_scene():
     scene.collection.objects.link(camera)
     scene.camera = camera
     return scene
-
-
-def enable_gpu() -> str:
-    """Enable the GPU in Cycles, trying OPTIX then CUDA. Returns the backend that worked."""
-    prefs = bpy.context.preferences.addons["cycles"].preferences
-    for backend in ("OPTIX", "CUDA"):
-        try:
-            prefs.compute_device_type = backend
-        except TypeError:
-            print(f"{backend}: not offered by this Blender on this machine")
-            continue
-        prefs.refresh_devices()
-        print(f"{backend}: devices:", [(d.name, d.type) for d in prefs.devices])
-        if any(d.type == backend for d in prefs.devices):
-            # GPUs only: a CPU left enabled would share the render and hide a slow GPU.
-            for device in prefs.devices:
-                device.use = device.type == backend
-            return backend
-    # Fail instead of rendering on the CPU without saying so.
-    raise RuntimeError("no GPU found with OPTIX or CUDA")
 
 
 def main():
