@@ -73,8 +73,20 @@ SURPRISES / OPEN QUESTIONS
   visible seams. Does tiling change the response curve?
 - If the radius hypothesis is right, D = 100 asks for a 200 px disc, far more than the probe
   design in Phases 1-2 assumes.
-- Step 5 observations on the stock outputs (focus position, K=30 vs K=15, artifacts) are not
-  written yet.
+- cello.jpg is not all-in-focus (the real camera already softened the cello and background),
+  so it is only a demo input. Measurements use Blender's all-in-focus renders.
+
+STOCK RUN OBSERVATIONS (Step 5; written by Claude at the students' request, from
+runs/phase0/stock_k15.png and stock_k30.png)
+- Focus: not on the woman with the phone. The centre pixel falls in the gap between the raised
+  hands, on the background behind them. The cello and background stay almost unchanged; the
+  people in front (hands, phone, striped shirt, hair, foreground head) are blurred.
+- K=30 vs K=15: clearly blurrier at K=30 in the foreground (this photo has its blur there, not
+  in the background). Whether it is twice as much cannot be judged by eye. Edge sharpness left,
+  relative to the input, K=15 / K=30: striped shirt 0.54 / 0.32, phone 0.48 / 0.38, hair
+  0.23 / 0.18, cello 0.96 / 0.88. This is a rough proxy, not a blur size.
+- Artifacts: no grid seams and no obvious color shift; the in-focus area shows no changed
+  details.
 
 CODE READING
 (`Inf` = third_party/Genfocus/Inference_bokehNet.py, `flux` = third_party/Genfocus/Genfocus/pipeline/flux.py,
