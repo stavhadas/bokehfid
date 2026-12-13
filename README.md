@@ -54,7 +54,7 @@ scripts/             command-line entry points (sanity, sweep, collect, train, e
 jobs/                cluster job files
 notebooks/           view-only notebooks (no logic)
 tests/
-third_party/Genfocus upstream clone, never edited (git-ignored)
+third_party/Genfocus upstream code as a git submodule, never edited
 data/, runs/         rendered scenes and model outputs (git-ignored, reproducible)
 reports/             checkpoints, figures, tables
 ```

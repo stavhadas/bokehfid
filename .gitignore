@@ -19,6 +19,7 @@ runs/*
 !runs/.gitkeep
 third_party/*
 !third_party/README.md
+!third_party/Genfocus
 
 # Weights
 *.safetensors
