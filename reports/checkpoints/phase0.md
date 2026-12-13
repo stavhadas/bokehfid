@@ -31,6 +31,22 @@ tmpfs          tmpfs    4.0K     0  4.0K   0% /proc/acpi
 - conda/mamba available? module system? conda is the config system
 - Can we run Blender there? (needs no root: we use the portable Linux tarball) yes
 
+RESULTS
+- runtime per image, 28 steps, tiled: 1024x1024 (9 tiles) 109 s (3.90 s/step);
+  1024x672 (6 tiles) 73 s. Untiled: not measured yet.
+- peak GPU memory, stock runs at 1024x672: 39,497 MiB (38.6 GiB)
+- golden test (1024x1024, K=15): max abs diff 0, mean abs diff 0 (images identical)
+
+SANITY THRESHOLDS (chosen before the first sanity run; differences on a 0-255 scale)
+- zero map vs input: PSNR >= 30 dB. The model regenerates the whole image through its VAE, so
+  slight softening is expected, but visible blur or a color shift should fail.
+- same seed twice: max diff <= 2. Allows GPU arithmetic noise nobody can see.
+- seeds 0, 1, 2: every pair has 0 < mean diff <= 5. Detail may change, blur level and content
+  may not; exactly 0 would mean the seed is ignored.
+- tiled vs untiled: mean diff <= 5. Tiling should matter no more than the seed does; seams are
+  also checked by eye, since an average hides a thin line.
+- constant 10 vs 30 and half-and-half: judged by eye.
+
 CODE READING
 (`Inf` = third_party/Genfocus/Inference_bokehNet.py, `flux` = third_party/Genfocus/Genfocus/pipeline/flux.py,
 Genfocus commit 54752a1)
