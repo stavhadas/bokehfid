@@ -13,6 +13,7 @@ than the 1.5 m focus plane, one between the two planes and one beyond 4 m.
 """
 
 import random
+import re
 
 import layout
 
@@ -108,7 +109,7 @@ RECIPES = {
                   "x_m": (-0.55, 0.50)},
         "objects": [
             ("bench_vice_01", "table", 790, 1.20, 0.18, -35),
-            ("vintage_hand_drill", "table", 420, 0.90, 0.10, 70),
+            ("vintage_hand_drill", "table", 420, 0.90, 0.10, 0),
             ("oil_tin", "table", 190, 1.40, 0.20, 0),
             ("metal_tool_chest", "floor", 190, 3.5, 1.00, 20),
             ("Barrel_01", "floor", 850, 4.5, 0.95, 0),
@@ -141,7 +142,7 @@ RECIPES = {
         "hdri": "lythwood_terrace",
         "floor": {"texture": "red_brick_pavers", "below_m": 1.0, "end_m": 15.0},
         "table": {"texture": "patio_tiles", "below_m": 0.30, "depth_m": (0.65, 1.4),
-                  "x_m": (-0.05, 0.50)},
+                  "x_m": (0.05, 0.55)},
         "objects": [
             ("potted_plant_04", "table", 780, 1.10, 0.30, 0),
             ("planter_pot_clay", "floor", 200, 3.0, 0.45, 0),
@@ -175,6 +176,26 @@ RECIPES = {
 }
 
 SCENE_IDS = tuple(RECIPES)
+
+
+def is_helper(name: str, collections=()) -> bool:
+    """Whether an object of a model file is not part of the model's look.
+
+    Some Poly Haven .blend files carry rig handles with text labels, a stash sphere, lamp
+    helpers and lower levels of detail. Their own file hides them; appending the objects does not
+    keep that.
+
+    Args:
+        name: the object's name.
+        collections: names of the collections that contain it.
+    """
+    # Blender adds .001 and so on when two files use the same name.
+    names = [re.sub(r"\.\d{3}$", "", n) for n in (name, *collections)]
+    if names[0].startswith(("wdg_", "Sphere_stash")):
+        return True
+    if any(n.lower().startswith(("wdg_", "hlp_", "hooks")) for n in names[1:]):
+        return True
+    return any(re.search(r"_LOD[1-9]$", n) for n in names)
 
 
 def light_radius_m(depth_m: float) -> float:

@@ -95,6 +95,29 @@ def test_render_script_lists_the_same_scenes():
     assert tuple(listed) == recipes.SCENE_IDS
 
 
+@pytest.mark.parametrize("name, collections", [
+    ("Sphere_stash_0", ["book_encyclopedia_set_01"]),
+    ("wdg_auto_free", []),
+    ("wdg_crank.001", ["wdg_widgets.002"]),
+    ("lamp_target", ["desk_lamp_arm_01", "hlp_helpers"]),
+    ("shrub_01_a_LOD2", ["shrub_01_LOD2"]),
+    ("tree_small_02_leaves_a_LOD1.001", []),
+])
+def test_helpers_are_switched_off(name, collections):
+    assert recipes.is_helper(name, collections)
+
+
+@pytest.mark.parametrize("name, collections", [
+    ("alarm_clock_01", ["alarm_clock_01"]),
+    ("rig_bench_vice", ["bench_vice_01"]),
+    ("shrub_01_a_LOD0", ["shrub_01", "shrub_01_LOD0"]),
+    ("cur_top_wire", ["desk_lamp_arm_01"]),
+    ("binder_notebook_closed", ["binder_notebook"]),
+])
+def test_model_parts_are_kept(name, collections):
+    assert not recipes.is_helper(name, collections)
+
+
 class TestFetch:
     def test_include_cannot_leave_the_model_folder(self, tmp_path, monkeypatch):
         entry = {"url": "u", "md5": fetch_polyhaven.md5(b"x"),

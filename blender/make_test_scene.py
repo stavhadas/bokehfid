@@ -137,10 +137,11 @@ def add_table(scene, table: dict, floor_y: float, material):
 
 
 def world_bbox(objects) -> tuple:
-    """Lowest and highest corner of the meshes, in world coordinates."""
+    """Lowest and highest corner of the rendered meshes, in world coordinates."""
     bpy.context.view_layer.update()
     corners = [obj.matrix_world @ Vector(corner)
-               for obj in objects if obj.type == "MESH" for corner in obj.bound_box]
+               for obj in objects if obj.type == "MESH" and not obj.hide_render
+               for corner in obj.bound_box]
     return (Vector(min(c[i] for c in corners) for i in range(3)),
             Vector(max(c[i] for c in corners) for i in range(3)))
 
@@ -151,6 +152,8 @@ def add_model(scene, record: dict, placement: dict) -> dict:
     images_before = set(bpy.data.images)
     with bpy.data.libraries.load(str(path), link=False) as (source, target):
         target.objects = source.objects
+        target.collections = source.collections
+    collections = [c for c in target.collections if c is not None]
     objects = []
     for obj in target.objects:
         if obj is None:
@@ -160,8 +163,20 @@ def add_model(scene, record: dict, placement: dict) -> dict:
             continue
         scene.collection.objects.link(obj)
         objects.append(obj)
-    if not any(obj.type == "MESH" for obj in objects):
-        raise RuntimeError(f"no mesh in {path}")
+
+    # Switched off rather than removed: a helper can still be what a modifier points at.
+    hidden = []
+    for obj in objects:
+        inside = [c for c in collections if obj.name in c.all_objects]
+        if (obj.hide_render or any(c.hide_render for c in inside)
+                or recipes.is_helper(obj.name, [c.name for c in inside])):
+            # hide_viewport also keeps it out of the ray cast that checks the lights.
+            obj.hide_render = obj.hide_viewport = True
+            hidden.append(obj.name)
+    if hidden:
+        print(f"{record['slug']}: switched off {', '.join(sorted(hidden))}")
+    if not any(obj.type == "MESH" and not obj.hide_render for obj in objects):
+        raise RuntimeError(f"no visible mesh in {path}")
 
     # Relative texture paths are relative to the model's file, not to this unsaved scene.
     for image in set(bpy.data.images) - images_before:
