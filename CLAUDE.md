@@ -68,6 +68,8 @@ When the user says "Checkpoint N":
 - Data groups never mix: `data/scenes/calib` (Phases 1–3), `data/scenes/train` (Phase 4, split by
   scene into train/val), `data/scenes/test` (**locked until Phase 5**; never tune on it, and don't
   open it without `UNLOCK_TEST=True`).
+- Every measured run uses tiled denoising (`tiled=True`, the upstream default at 1024 px);
+  untiled only for the explicit tiling comparison in Phase 2.
 - Seeds default to `{0, 1, 2}`. Every run writes a JSON with all its inputs and the git commit.
 - `third_party/Genfocus/` is never edited. Upstream scripts run from that folder (LoRA path `"."`).
 - Logic lives in `src/bokehfid/`. Notebooks only display.

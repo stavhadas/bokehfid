@@ -2,8 +2,9 @@ COMPUTE CARD
 - How we log in:                      (ssh user@host? VPN needed?)
 we will ssh with vpn to a linux computer
 - Scheduler + commands:               (SLURM? sbatch/srun flags? partition/account names?)
-Run:ai, through the runai-bgu wrapper. Batch job (form taken from another project, not yet tried here):
-runai-bgu submit python -n <job-name> -c 8 -m 32Gi -g 1 --conda bokehfid --backoff-limit 0 -- "cd ~/bokehfid && <command>"
+Run:ai, through the runai-bgu wrapper. Batch job (full A100, each job needs a new name):
+runai-bgu submit python -n <job-name> -c 8 -m 64Gi -g 1 --conda bokehfid --backoff-limit 0 -- "cd ~/bokehfid && git pull && source jobs/env.sh && <command>"
+The interactive session only gets a fraction of the GPU (about 7.5 GiB), too little for FLUX.
 - Interactive GPU session command: runai-bgu bash setup-env --stdin --tty
 - Max job duration / queue wait seen: doesnt matter, we can set long times
 - Storage: home quota, scratch path + quota:
@@ -27,15 +28,25 @@ tmpfs          tmpfs    2.0T   12K  2.0T   1% /run/secrets/kubernetes.io/service
 tmpfs          tmpfs   1002G   12K 1002G   1% /proc/driver/nvidia
 tmpfs          tmpfs    4.0K     0  4.0K   0% /proc/acpi
 
-- Do compute nodes have internet?     (matters for pip, HF downloads) yes
+- Do compute nodes have internet?     (matters for pip, HF downloads) interactive shell: yes;
+  submitted jobs could not resolve huggingface.co, so models must already be in HF_HOME
 - conda/mamba available? module system? conda is the config system
 - Can we run Blender there? (needs no root: we use the portable Linux tarball) yes
 
 RESULTS
-- runtime per image, 28 steps, tiled: 1024x1024 (9 tiles) 109 s (3.90 s/step);
-  1024x672 (6 tiles) 73 s. Untiled: not measured yet.
-- peak GPU memory, stock runs at 1024x672: 39,497 MiB (38.6 GiB)
+- runtime per image, 28 steps, 1024x1024: tiled (9 tiles) 110 s (3.90 s/step), untiled 51 s
+  (1.80 s/step). Stock run at 1024x672 (6 tiles): 73 s.
+- peak GPU memory: 34.3 GiB allocated at 1024x1024, tiled and untiled (torch);
+  stock runs at 1024x672: 39,497 MiB (38.6 GiB, nvidia-smi)
 - golden test (1024x1024, K=15): max abs diff 0, mean abs diff 0 (images identical)
+- sanity numbers (differences on a 0-255 scale):
+  zero map vs input PSNR 36.01 dB (PASS); same seed max diff 0.0 (PASS);
+  seeds mean diff 0-1 3.29, 0-2 2.45, 1-2 3.22 (PASS); tiled vs untiled mean diff 3.71 (PASS)
+- sanity by eye: 30 clearly blurrier than 10 and even across the image (PASS); half-and-half
+  sharp left, blurred right, clean transition (PASS); no grid or seams in the tiled output (PASS)
+- tiled vs untiled sharpness (const 30, one image): mean gradient 0.76 untiled against
+  0.89-0.92 for the three tiled seeds, so untiled looks blurrier. A rough proxy, not a blur
+  diameter; to be measured properly in Phase 2.
 
 SANITY THRESHOLDS (chosen before the first sanity run; differences on a 0-255 scale)
 - zero map vs input: PSNR >= 30 dB. The model regenerates the whole image through its VAE, so
@@ -46,6 +57,24 @@ SANITY THRESHOLDS (chosen before the first sanity run; differences on a 0-255 sc
 - tiled vs untiled: mean diff <= 5. Tiling should matter no more than the seed does; seams are
   also checked by eye, since an average hides a thin line.
 - constant 10 vs 30 and half-and-half: judged by eye.
+
+DECISIONS
+- tiling: tiled (tiled=True) for every measured run. It is the Genfocus default at 1024 px, so
+  we measure the model as people use it, and it is the mode the golden test checked. It costs
+  about twice the time of untiled. Phase 2 also runs a few untiled cases to measure the gap.
+- go/no-go (Step 9): GO. The golden test matches and all sanity tests pass.
+
+FIGURES
+reports/figures/phase0_sanity.png
+runs/phase0/stock_k15.png, stock_k30.png (local only, runs/ is not committed)
+
+SURPRISES / OPEN QUESTIONS
+- Untiled output is blurrier than tiled for the same map (one image), although there are no
+  visible seams. Does tiling change the response curve?
+- If the radius hypothesis is right, D = 100 asks for a 200 px disc, far more than the probe
+  design in Phases 1-2 assumes.
+- Step 5 observations on the stock outputs (focus position, K=30 vs K=15, artifacts) are not
+  written yet.
 
 CODE READING
 (`Inf` = third_party/Genfocus/Inference_bokehNet.py, `flux` = third_party/Genfocus/Genfocus/pipeline/flux.py,
