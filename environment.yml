@@ -1,0 +1,10 @@
+# Record of the conda env, for rebuilding it from scratch:
+#   conda env create -p $HOME/env/bokehfid -f environment.yml
+# scripts/setup_cluster.sh does NOT create the env; it installs into the existing one.
+# Python packages are installed by that script and pinned in requirements.lock.txt.
+name: bokehfid
+channels:
+  - conda-forge
+dependencies:
+  - python=3.12
+  - pip
