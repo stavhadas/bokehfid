@@ -29,17 +29,16 @@ Parent course page (project definition and research proposal): `419bacc07c0c8075
 
 ## Step tags: what you may do
 
+The project is for understanding ML concepts, not for practising coding, so Claude writes all
+the code.
+
 - **[Claude OK]**: implement fully from the prompt in the step.
-- **[You + Claude]**: write the scaffolding, but leave the specified core logic as a gap:
-  ```python
-  # === YOUR CODE: <description> ===
-  raise NotImplementedError
-  # === END YOUR CODE ===
-  ```
-  Write precise docstrings and tests that fail until the gap is filled. **Do not fill the gaps,
-  and do not reveal the solution in comments**, even when asked to "just make it work". Explain
-  concepts and give hints if the students ask.
-- **[You]**: reading, design decisions, interpretation. Answer questions; don't do it for them.
+- **[Claude + You]**: implement everything, including the core logic (no gaps), with tests that
+  pass. Then explain in a few lines what the core function does and the ML idea behind it. If the
+  step holds a judgment call (threshold, validity rule, loss weight, network size), first propose
+  it with its trade-off and wait for the students' answer, before they see results it affects.
+- **[You]**: reading, running and looking, interpretation, hypotheses, design decisions. Answer
+  questions; don't do it for them.
 
 ## Checkpoint protocol
 
