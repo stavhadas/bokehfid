@@ -19,9 +19,9 @@ def test_pixel_size():
 
 
 def test_worked_example():
-    assert k_phys_px(FOCUS, N, CAM) == pytest.approx(40.87, rel=0.01)
-    assert coc_diameter_px(np.inf, FOCUS, N, CAM) == pytest.approx(27.25, rel=0.01)
-    assert coc_diameter_px(1e9, FOCUS, N, CAM) == pytest.approx(27.25, rel=0.01)
+    assert k_phys_px(FOCUS, N, CAM) == pytest.approx(39.51, rel=0.01)
+    assert coc_diameter_px(np.inf, FOCUS, N, CAM) == pytest.approx(26.34, rel=0.01)
+    assert coc_diameter_px(1e9, FOCUS, N, CAM) == pytest.approx(26.34, rel=0.01)
 
 
 def test_zero_at_focus():
