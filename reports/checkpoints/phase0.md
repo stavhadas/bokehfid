@@ -2,9 +2,13 @@ COMPUTE CARD
 - How we log in:                      (ssh user@host? VPN needed?)
 we will ssh with vpn to a linux computer
 - Scheduler + commands:               (SLURM? sbatch/srun flags? partition/account names?)
+Run:ai, through the runai-bgu wrapper. Batch job (form taken from another project, not yet tried here):
+runai-bgu submit python -n <job-name> -c 8 -m 32Gi -g 1 --conda bokehfid --backoff-limit 0 -- "cd ~/bokehfid && <command>"
 - Interactive GPU session command: runai-bgu bash setup-env --stdin --tty
 - Max job duration / queue wait seen: doesnt matter, we can set long times
 - Storage: home quota, scratch path + quota:
+home /gpfs0/tamyr/users/stavhad (GPFS, 670T free on the filesystem); personal quota unknown;
+no separate scratch path found, so HF_HOME is $HOME/hf_cache
 when running in the cluster
 echo $HOME
 df -hT              # network disks usually show type nfs, lustre or similar
@@ -26,3 +30,53 @@ tmpfs          tmpfs    4.0K     0  4.0K   0% /proc/acpi
 - Do compute nodes have internet?     (matters for pip, HF downloads) yes
 - conda/mamba available? module system? conda is the config system
 - Can we run Blender there? (needs no root: we use the portable Linux tarball) yes
+
+CODE READING
+(`Inf` = third_party/Genfocus/Inference_bokehNet.py, `flux` = third_party/Genfocus/Genfocus/pipeline/flux.py,
+Genfocus commit 54752a1)
+
+1. Depth to disparity (Inf 89-108):
+   disp = 1 / depth, after resizing the depth to the image size (bilinear). No per-image
+   normalization. Pixels with depth <= 0 are set to float32 max, so their disparity is about 0:
+   they are treated as infinitely far.
+
+2. Focus (Inf 112-132):
+   --mask wins over --point. Mask: median disparity of the pixels under the mask (median of the
+   whole image if the mask is empty). Point: disparity at that pixel, after scaling the point from
+   the original to the resized image. Neither: disparity at the center pixel.
+
+3. Map formula, MAX_COC, a request of 150 (Inf 20, 137-140):
+   cond = clamp(|K * (1/depth - disp_focus)| / MAX_COC, 0, 1), repeated to 3 channels.
+   K is chosen by the user (-k, default 15); MAX_COC = 100 is fixed. A request of 150 gives 1.5,
+   which is clipped to 1.0 (the same as 100) without any warning. Because of the absolute value,
+   the map does not say whether a pixel is in front of or behind the focus plane.
+
+4. Channels, range, preprocessing (Inf 161-162; flux 38-65, 99-143):
+   Shape (1, 3, H, W), three identical channels, range [0, 1]. No_preprocess=True skips
+   image_processor.preprocess (flux 42-43), so the map enters the VAE in [0, 1], while the photo
+   is preprocessed to [-1, 1] (the diffusers default). The VAE latent is sampled (flux 45), then
+   shifted, scaled and packed into tokens of 16x16 pixels.
+
+5. Prompt, guidance, steps, seeds (Inf 63, 164-179; flux 27-30, 533-546):
+   Prompt "an excellent photo with a large aperture", guidance_scale 1.0, 28 steps by default,
+   kv_cache off. Two hard-coded seeds: seed_everything(42) sets the global RNG (used e.g. by the
+   VAE latent sampling), and a Generator seeded with 1234 draws the starting noise. Neither can
+   be changed from the command line.
+
+6. Tiling, tile size (Inf 156-158; flux 486, 562-602, 718-775):
+   Off with --disable_tiling, when the short side is under 512 px, or when the latent has fewer
+   than 32*32 tokens. Otherwise on. A tile is 32 tokens = 512 px, the nominal overlap is
+   4 tokens = 64 px, and predictions are blended with Gaussian weights. At 1024x1024 it is on by
+   default: 9 tiles starting at 0, 448 and 512 px in each direction, so the overlap is uneven
+   (64 px between the first two, 448 px between the last two).
+
+7. Units (BokehMe commit 8b3ed55: demo.py 36, 120, 166, 178; classical_renderer/scatter.py 27-40):
+   The renderer receives K * (disp - disp_focus) (defocus_scale divides at line 178 and
+   multiplies back at line 36). It uses |defocus| as fltRadius and spreads each pixel over the
+   neighbors with distance <= fltRadius. So in BokehMe the value is a radius in pixels.
+
+HYPOTHESIS
+map units are CoC radius (rendered diameter about 2 * D), because BokehMe, the simulator behind
+Genfocus's training data, uses the value as a disc radius.
+Not certain: the demo normalizes disparity to 0-1 while Genfocus uses 1/depth, and the code does
+not show how Genfocus's training maps were built. Phase 2 tests this.
