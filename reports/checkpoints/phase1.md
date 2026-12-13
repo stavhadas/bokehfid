@@ -1,7 +1,6 @@
 # Checkpoint 1
 
-**Status: partial.** The full render (Phase 1 Step 7) has not run yet. Items marked PENDING are
-filled after it.
+**Status: complete.**
 
 ## Results
 
@@ -11,40 +10,61 @@ filled after it.
   the centre, the middle of the left edge and two corners. Ray distance would give about 3.37 m
   in the corners.
 
-- **ruler, median relative error** (`points_00` and `texture_00`, all six configs, 768
-  measurements, none failed, no patch under confidence 0.5):
+- **ruler, median relative error** (full calibration set, 3 point boards and 4 texture scenes,
+  all six configs, 3768 measurements, none failed, no patch under confidence 0.5):
 
   | kind | expected | n | median abs. error | median error |
   | --- | --- | --- | --- | --- |
-  | points | >= 4 px | 191 | **2.7%** | -2.7% |
-  | points | < 4 px | 37 | 8.0% | +2.3% |
-  | texture | >= 4 px | 396 | **0.1%** | -0.1% |
-  | texture | < 4 px | 144 | 4.4% | -4.4% |
+  | points | >= 4 px | 529 | **2.9%** | -2.8% |
+  | points | < 4 px | 107 | 7.1% | -1.2% |
+  | texture | >= 4 px | 2232 | **0.1%** | -0.1% |
+  | texture | < 4 px | 900 | 100% | -100% |
 
-  Success criterion 1 (about 5% or less from 4 px up) is met on these two scenes.
-  PENDING: the same table on the full calibration set (7 scenes).
+  **Success criterion 1 (about 5% or less from 4 px up) is met.**
 
-  Systematic trend:
-  - The ruler reads **short by a small offset**, not by a wrong scale: 0.4-0.5 px on small discs
-    and 0.1-0.2 px on large ones, so the percent error shrinks as blur grows. Cause not known.
-  - By size, points: 4-8 px **7.4%** (above 5%), 8-16 px 3.3%, 16-32 px 0.8%, over 32 px 0.2%.
-  - By size, texture: 4-8 px 0.8%, and 0.2% or less above that. Under about 2 px the patches read
-    about 15% short, and some read 0.
-  - Front and behind focus: no clear difference.
-  - By config (>= 4 px): points 1.0% to 3.8%, texture 0.05% to 0.36%. Both focus distances agree
-    with K = f^2 / N.
+  - The 100% for texture under 4 px comes from where the planes are, not from a change in the
+    ruler: 432 of those 900 patches expect less than 1 px (planes almost exactly at the focus
+    distance). A disc under a pixel cannot be told from sharp, so relative error means nothing
+    there. The plot confirms it: every reading beyond 50% error (471 of them) expects about
+    1.4 px or less and reads about 0, so the miss is at most about 1.4 px.
+
+  Systematic trend (full set):
+  - The ruler reads **short by a small offset**, not by a wrong scale: the median gap shrinks in
+    percent as blur grows. Cause not known.
+
+    | expected (px) | points: median abs. error, gap | texture: median abs. error, gap |
+    | --- | --- | --- |
+    | 4-8 | **7.0%**, -0.43 px | 0.43%, -0.02 px |
+    | 8-16 | 3.3%, -0.37 px | 0.15%, -0.02 px |
+    | 16-32 | 0.9%, -0.20 px | 0.09%, -0.01 px |
+    | over 32 | 0.2%, -0.11 px | 0.05%, -0.01 px |
+
+    Points of 4-8 px are the one band above 5%.
+  - Below 4 px: all 432 patches that expect under 1 px read exactly 0, and no reading under 4 px
+    is off by more than 1.3 px.
+  - Front vs behind focus (>= 4 px): points 1.4% in front and 3.8% behind, gaps -0.23 and
+    -0.35 px; texture 0.09% and 0.17%. The gaps are all under half a pixel.
+  - By scene (>= 4 px): points 2.7-3.0%, texture 0.10-0.15%. By config: points 1.2-4.8%,
+    texture at most 0.21%.
 
 - **hand / tool / formula check on one disc: 57 / 52.6 / 52.7 px** (`points_00`, sphere at
   0.5 m, focus 1.5 m, f/1.8). The formula gave 54.5 px before we changed it (see Decisions). The
   pixel values give 55 px counting any light and 53 px counting pixels with at least half the
   inside light, so the hand count was a few pixels high.
 
-- **calib scenes: 1 points + 1 texture rendered so far** (planned 3 + 4).
-  **Test scenes: 0 of 8 rendered** (PENDING). Low-sample AIF previews of all 8 were checked for
-  composition.
+- **calib scenes: 3 points + 4 texture; test scenes: 8** (all rendered; **rendered OK: yes**, checked
+  once by us). Test-lock record: AIF previews of all 8 were checked for composition, and
+  `aif` and `gt_f1.5_N1.8` of `workshop_bench` were copied once to check the render, and one
+  grid image per test scene was looked at once after the full render. **Locked from here until
+  Phase 5.**
 
-- **render time per scene** (7 images): PENDING, logged by `jobs/render_phase1.sh` to
-  `runs/phase1/render_times.csv`. Samples differ by kind: texture 512, points 16384, test 2048.
+- **render time per scene** (depth, AIF and 6 renders, including loading, one A100):
+
+  | kind | samples | seconds per scene |
+  | --- | --- | --- |
+  | texture | 512 | 21-23 |
+  | points | 16384 | 206-208 |
+  | test | 2048 | 117-222 |
 
 - **radius vs diameter after BokehMe: radius** (rendered diameter about 2 x D). Source: BokehMe's
   renderer code (commit 8b3ed55, see `phase0.md`), which uses the value as a disc radius. Not
@@ -52,7 +72,7 @@ filled after it.
 
 ## Figures (paths)
 
-- `reports/figures/phase1_ruler.png` (two calibration scenes; PENDING the full set)
+- `reports/figures/phase1_ruler.png` (full calibration set)
 
 ## Surprises
 
