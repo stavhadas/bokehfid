@@ -1,0 +1,31 @@
+# Secrets and local settings
+.env
+.claude/settings.local.json
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Data, outputs, upstream clone
+data/*
+!data/.gitkeep
+runs/*
+!runs/.gitkeep
+third_party/*
+!third_party/README.md
+
+# Weights
+*.safetensors
+*.pt
+
+# Blender temp files
+*.blend1
+*.blend2
+*.blend@
+*.crash.txt
