@@ -48,13 +48,47 @@ def load_scene(scene_dir, unlock_test: bool = False) -> dict:
     }
 
 
+def _depth_panel(figure, axis, depth):
+    """Depth on a log colour scale with a colorbar in metres; no-hit pixels in black.
+
+    A constant depth (a card) gets a range of ±10% around it, so the colorbar still shows the
+    value.
+    """
+    depth = np.ma.masked_invalid(depth)
+    low, high = float(depth.min()), float(depth.max())
+    if high <= low * 1.01:
+        low, high = low / 1.1, high * 1.1
+    colors = plt.get_cmap("viridis").with_extremes(bad="black")
+    shown = axis.imshow(depth, cmap=colors, norm=LogNorm(low, high))
+    axis.axis("off")
+    axis.set_title("depth (m)")
+    bar = figure.colorbar(shown, ax=axis, fraction=0.046)
+    ticks = [t for t in (0.5, 1, 1.5, 2, 4, 8, 16) if low <= t <= high]
+    bar.set_ticks(ticks, labels=[f"{t:g}" for t in ticks])
+    bar.minorticks_off()
+
+
+def _aif_depth_figure(scene: dict):
+    figure, axes = plt.subplots(1, 2, figsize=(9, 4.2))
+    axes[0].imshow(scene["aif"])
+    axes[0].axis("off")
+    axes[0].set_title("all in focus")
+    _depth_panel(figure, axes[1], scene["depth"])
+    figure.suptitle(scene["name"])
+    figure.tight_layout()
+    return figure
+
+
 def scene_figure(scene: dict):
     """AIF and depth in the first column, one column of renders per f-number.
 
-    Rows are the focus distances. Pixels that hit nothing are black in the depth panel.
+    Rows are the focus distances. Pixels that hit nothing are black in the depth panel. A
+    scene without renders (a Phase 2 card) shows the AIF and the depth side by side.
     """
     names = list(scene["renders"])
     focuses = list(dict.fromkeys(name.split("_")[0] for name in names))
+    if not names:
+        return _aif_depth_figure(scene)
     columns = 1 + max(sum(n.split("_")[0] == f for n in names) for f in focuses)
     rows = max(2, len(focuses))
     figure, axes = plt.subplots(rows, columns, figsize=(3.6 * columns, 3.7 * rows), squeeze=False)
@@ -63,15 +97,7 @@ def scene_figure(scene: dict):
 
     axes[0, 0].imshow(scene["aif"])
     axes[0, 0].set_title("all in focus")
-
-    depth = np.ma.masked_invalid(scene["depth"])
-    colors = plt.get_cmap("viridis").with_extremes(bad="black")
-    shown = axes[1, 0].imshow(depth, cmap=colors, norm=LogNorm(depth.min(), depth.max()))
-    axes[1, 0].set_title("depth (m)")
-    bar = figure.colorbar(shown, ax=axes[1, 0], fraction=0.046)
-    ticks = [t for t in (0.5, 1, 1.5, 2, 4, 8, 16) if depth.min() <= t <= depth.max()]
-    bar.set_ticks(ticks, labels=[f"{t:g}" for t in ticks])
-    bar.minorticks_off()
+    _depth_panel(figure, axes[1, 0], scene["depth"])
 
     for row, focus in enumerate(focuses):
         for column, name in enumerate((n for n in names if n.split("_")[0] == focus), 1):
