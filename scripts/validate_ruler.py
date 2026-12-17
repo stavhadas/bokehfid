@@ -8,6 +8,7 @@ Writes runs/phase1/ruler.csv and reports/figures/phase1_ruler.png and prints the
 
 import argparse
 import csv
+import json
 import sys
 import time
 from pathlib import Path
@@ -104,7 +105,9 @@ def main():
     if args.scenes:
         scenes = [args.root / name for name in args.scenes]
     else:
-        scenes = sorted(meta.parent for meta in args.root.glob("*/meta.json"))
+        # Cards (Phase 2) have no ground-truth renders, so there is nothing to validate on them.
+        scenes = sorted(meta.parent for meta in args.root.glob("*/meta.json")
+                        if json.loads(meta.read_text(encoding="utf-8"))["kind"] != "card")
     if not scenes:
         sys.exit(f"no rendered scenes in {args.root}")
 

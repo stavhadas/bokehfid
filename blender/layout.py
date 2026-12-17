@@ -30,6 +30,11 @@ PLANE_DEPTH_RANGE_M = (0.6, 12.0)
 PLANE_COUNTS = (4, 5, 6)
 PLANE_GAP_PX = 24
 
+# A card is one textured plane filling the frame (Phase 2 probe mode, where depth plays no role).
+CARD_DEPTH_M = 2.0
+# The plane reaches this far past every image edge, so no background shows at the border.
+CARD_OVERSCAN_PX = 8
+
 
 def focal_px(cam: Camera = CAMERA) -> float:
     """Focal length in pixels."""
@@ -154,3 +159,24 @@ def texture_layout(seed: int, textures: list[str], cam: Camera = CAMERA) -> list
             "texture_offset": [rng.random(), rng.random()],
         })
     return planes
+
+
+def card_layout(seed: int, textures: list[str], cam: Camera = CAMERA) -> dict:
+    """One fronto-parallel plane at CARD_DEPTH_M filling the whole frame.
+
+    Same keys as a :func:`texture_layout` plane. The texture is ``sorted(textures)[seed % n]``,
+    so consecutive seeds give different textures.
+    """
+    rng = random.Random(seed)
+    texture = sorted(textures)[seed % len(textures)]
+    pad = CARD_OVERSCAN_PX
+    u0, v0, u1, v1 = -pad, -pad, cam.width_px + pad, cam.height_px + pad
+    return {
+        "id": 0,
+        "depth_m": CARD_DEPTH_M,
+        "bbox_px": [u0, v0, u1, v1],
+        "corners": [list(pixel_to_world(u, v, CARD_DEPTH_M, cam))
+                    for u, v in ((u0, v0), (u0, v1), (u1, v1), (u1, v0))],
+        "texture": texture,
+        "texture_offset": [rng.random(), rng.random()],
+    }

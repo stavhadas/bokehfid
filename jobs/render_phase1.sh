@@ -3,6 +3,7 @@
 # Run as the command of a GPU job:
 #   bash jobs/render_phase1.sh             # everything
 #   bash jobs/render_phase1.sh preview     # only quick AIF previews of the 8 test scenes
+#   bash jobs/render_phase1.sh cards       # Phase 2: the 4 texture cards card_00..03
 # Fetch the assets first, where there is internet: python scripts/fetch_polyhaven.py
 # Scenes that already have meta.json are skipped; FORCE=1 renders them again.
 # ONLY="name name" renders just those scenes (and skips the validation).
@@ -71,7 +72,14 @@ case "$MODE" in
         test_scenes
         ;;
     preview) test_scenes ;;
-    *) echo "usage: bash jobs/render_phase1.sh [preview]" >&2; exit 2 ;;
+    cards)
+        # Phase 2 Step 2: texture cards (AIF + depth only) for probe mode.
+        for seed in 0 1 2 3; do
+            run "card_0$seed" calib "data/scenes/calib/card_0$seed" \
+                blender/make_calib_scene.py --kind card --scene-id "card_0$seed" --seed "$seed"
+        done
+        ;;
+    *) echo "usage: bash jobs/render_phase1.sh [preview|cards]" >&2; exit 2 ;;
 esac
 
 if [ "$MODE" = all ] && [ -z "$ONLY" ]; then

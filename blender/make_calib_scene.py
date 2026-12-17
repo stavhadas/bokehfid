@@ -1,10 +1,11 @@
-"""Phase 1 Step 3: build and render one calibration scene.
+"""Phase 1 Step 3 (and Phase 2 Step 2, cards): build and render one calibration scene.
 
 Run:  bash jobs/blender_job_template.sh blender/make_calib_scene.py -- \\
-          --kind {points,texture} --scene-id ID --seed S --out data/scenes/calib/ID \\
+          --kind {points,texture,card} --scene-id ID --seed S --out data/scenes/calib/ID \\
           [--only-config f1.5_N1.8]
-Writes aif.{exr,png}, depth.exr, gt_<config>.{exr,png} and meta.json into --out.
-Texture scenes need scripts/fetch_polyhaven.py to have run first.
+Writes aif.{exr,png}, depth.exr, gt_<config>.{exr,png} and meta.json into --out. Cards (one
+textured plane filling the frame, for Phase 2 probe mode) get no gt_ renders.
+Texture scenes and cards need scripts/fetch_polyhaven.py to have run first.
 """
 
 import argparse
@@ -134,9 +135,22 @@ def build_texture(scene, seed: int) -> tuple[dict, list[dict]]:
     return {"planes": planes, "visible_background": VISIBLE_BACKGROUND}, assets
 
 
+def build_card(scene, seed: int) -> tuple[dict, list[dict]]:
+    """One textured plane filling the frame, under even light. Returns (meta entries, assets).
+
+    The texture repeats if the plane is wider than the texture (Image Texture's default).
+    """
+    manifest = load_manifest()
+    plane = layout.card_layout(seed, list(manifest))
+    even_world(scene)
+    record = manifest[plane["texture"]]
+    add_plane(scene, plane, ASSET_DIR / record["file"])
+    return {"planes": [plane], "visible_background": VISIBLE_BACKGROUND}, [record]
+
+
 def parse_args(argv):
     parser = argparse.ArgumentParser(prog="make_calib_scene.py")
-    parser.add_argument("--kind", choices=("points", "texture"), required=True)
+    parser.add_argument("--kind", choices=("points", "texture", "card"), required=True)
     parser.add_argument("--scene-id", required=True)
     parser.add_argument("--seed", type=int, required=True)
     parser.add_argument("--out", type=Path, required=True)
@@ -145,7 +159,10 @@ def parse_args(argv):
     parser.add_argument("--samples", type=int,
                         help=f"default {common.DEFAULT_SAMPLES}, {POINT_SAMPLES} for points")
     parser.add_argument("--filter-width", type=float, default=common.DEFAULT_FILTER_WIDTH_PX)
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if args.kind == "card" and args.only_config:
+        parser.error("cards render the AIF and depth only; --only-config does not apply")
+    return args
 
 
 def main():
@@ -161,10 +178,15 @@ def main():
                                          args.filter_width)
     if args.kind == "points":
         entries, assets = build_points(scene, args.seed), []
-    else:
+    elif args.kind == "texture":
         entries, assets = build_texture(scene, args.seed)
+    else:
+        entries, assets = build_card(scene, args.seed)
 
-    configs = [args.only_config] if args.only_config else layout.all_configs()
+    if args.kind == "card":
+        configs = []  # probe mode needs only the AIF (and depth for completeness)
+    else:
+        configs = [args.only_config] if args.only_config else layout.all_configs()
     times = {"depth": common.render_depth(scene, out_dir),
              "aif": common.render_aif(scene, out_dir)}
     for config in configs:

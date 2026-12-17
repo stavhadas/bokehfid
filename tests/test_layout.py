@@ -86,6 +86,19 @@ def test_texture_layout_limits(seed):
         assert ax1 < bx0 or bx1 < ax0 or ay1 < by0 or by1 < ay0
 
 
+def test_card_layout():
+    cards = [layout.card_layout(seed, SLUGS) for seed in range(4)]
+    assert len({c["texture"] for c in cards}) == 4
+    for card in cards:
+        assert card["depth_m"] == 2.0
+        u0, v0 = layout.world_to_pixel(card["corners"][0])
+        u1, v1 = layout.world_to_pixel(card["corners"][2])
+        assert (u0, v0) == pytest.approx((-8, -8))
+        assert (u1, v1) == pytest.approx((1032, 1032))
+    assert layout.card_layout(5, SLUGS) == layout.card_layout(5, list(reversed(SLUGS)))
+    assert layout.card_layout(5, SLUGS) != layout.card_layout(6, SLUGS)
+
+
 def test_layouts_are_reproducible():
     assert layout.point_layout(7) == layout.point_layout(7)
     assert layout.point_layout(7) != layout.point_layout(8)

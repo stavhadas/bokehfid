@@ -1,4 +1,179 @@
-"""Filled in Phases 2 and 3. Defocus maps: probe maps with a chosen blur level per region,
-physical desired-blur maps (r_star) from scene depth, the naive conversion from r_star to D
-(with NAIVE_UNITS), and load_scene.
+"""Defocus maps.
+
+Phase 2 (here now): probe maps, which give image regions blur levels we choose. Phase 3 adds the
+physical desired-blur maps (r_star) from scene depth, the naive conversion from r_star to D (with
+NAIVE_UNITS) and load_scene.
+
+Every map is a float32 HxW array in Genfocus units (0-100), the value before dividing by
+MAX_COC, ready for ``genfocus_wrapper.run_bokeh(defocus_map=...)``. Boxes are (x0, y0, x1, y1) in
+pixels, end exclusive, as in ``measure.measure_effective_blur``. Pixel (col, row) has its centre at
+(col + 0.5, row + 0.5), as in ``blender/layout.py``.
 """
+
+import math
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont
+
+PROBE_LEVELS = [0, 2, 4, 6, 8, 12, 16, 20, 25, 30, 40, 50, 65, 80, 100]
+# Point boards stop at 40. If map units are a radius, D draws a disc of about 2*D px, and the
+# 100 px window of measure_disc holds discs up to D of about 48 (Phase 2 Step 1, phase2.md).
+POINT_LEVELS = [level for level in PROBE_LEVELS if level <= 40]
+# Inner margin of a grid cell. A neighbour at D = 100 blurs about 100 px into the cell (radius
+# hypothesis), plus about 20 px because the map reaches BokehNet in 16 px latent tokens, so a
+# step in the map is soft. On a 3x3 grid at 1024 px this leaves inner patches of about 101 px.
+GRID_MARGIN_PX = 120
+
+
+def assign_levels(n_regions: int, rng: np.random.Generator, levels=PROBE_LEVELS,
+                  start: int = 0) -> np.ndarray:
+    """Levels for ``n_regions`` regions, spread over ``levels`` as evenly as possible, shuffled.
+
+    Region i gets ``levels[(start + i) % len(levels)]`` before shuffling, so within one call the
+    counts of any two levels differ by at most 1. Consecutive calls that continue the cycle
+    (``start`` = number of regions handed out so far) stay balanced together.
+
+    For the two 3x3 shuffles of one card, draw all 18 cells in one call
+    (``assign_levels(18, rng, start=18 * card)``) and split the result into two grids of 9.
+    Both runs then cover all 15 levels together, and each run holds a random mix of low and
+    high levels. Two separate calls with start 0 and 9 would put levels 0-30 in one run and the
+    high ones in the other.
+    """
+    if n_regions < 0:
+        raise ValueError("n_regions must be >= 0")
+    levels = np.asarray(levels, dtype=np.float32)
+    picked = levels[(start + np.arange(n_regions)) % len(levels)]
+    return rng.permutation(picked)
+
+
+def constant_map(level: float, shape) -> np.ndarray:
+    """The whole map at one level."""
+    return np.full(shape, level, dtype=np.float32)
+
+
+def voronoi_level_map(centers_px, levels, shape) -> tuple[np.ndarray, np.ndarray]:
+    """Each pixel gets the level of its nearest centre.
+
+    Args:
+        centers_px: (n, 2) centres as (x, y) in pixels, e.g. a point board's ``center_px``.
+        levels: n levels, one per centre.
+        shape: (H, W).
+
+    Returns:
+        (map, region_id): float32 levels and int32 index of the nearest centre, both HxW.
+    """
+    centers = np.asarray(centers_px, dtype=np.float64).reshape(-1, 2)
+    levels = np.asarray(levels, dtype=np.float32)
+    if len(centers) == 0 or len(levels) != len(centers):
+        raise ValueError(f"need one level per centre, got {len(levels)} for {len(centers)}")
+    height, width = shape
+    xs = np.arange(width) + 0.5
+    region_id = np.empty((height, width), dtype=np.int32)
+    dx2 = (xs[None, :] - centers[:, 0:1]) ** 2  # (n, W)
+    chunk = 64
+    for y0 in range(0, height, chunk):
+        ys = np.arange(y0, min(y0 + chunk, height)) + 0.5
+        dy2 = (ys[None, :] - centers[:, 1:2]) ** 2  # (n, rows)
+        distances = dy2[:, :, None] + dx2[:, None, :]  # (n, rows, W)
+        region_id[y0:y0 + len(ys)] = np.argmin(distances, axis=0)
+    return levels[region_id], region_id
+
+
+def grid_level_map(levels_grid, shape, margin: int = GRID_MARGIN_PX) -> tuple[np.ndarray, list]:
+    """An n x n grid of cells, each at one level, with an inner box for measuring.
+
+    Args:
+        levels_grid: (n, n) levels, [row][col].
+        shape: (H, W).
+        margin: pixels between a cell's edge and its inner box, so blur from a neighbouring cell
+            does not reach the inner box.
+
+    Returns:
+        (map, cells): cells is a list of dicts (row, col, level, cell_box, inner_box), row-major.
+
+    Raises:
+        ValueError: the margin leaves no inner box.
+    """
+    grid = np.asarray(levels_grid, dtype=np.float32)
+    if grid.ndim != 2 or grid.shape[0] != grid.shape[1]:
+        raise ValueError(f"levels_grid must be n x n, got shape {grid.shape}")
+    n = grid.shape[0]
+    height, width = shape
+    xs = [round(k * width / n) for k in range(n + 1)]
+    ys = [round(k * height / n) for k in range(n + 1)]
+    out = np.empty((height, width), dtype=np.float32)
+    cells = []
+    for row in range(n):
+        for col in range(n):
+            x0, x1, y0, y1 = xs[col], xs[col + 1], ys[row], ys[row + 1]
+            inner = (x0 + margin, y0 + margin, x1 - margin, y1 - margin)
+            if inner[0] >= inner[2] or inner[1] >= inner[3]:
+                raise ValueError(f"a {margin} px margin leaves no inner box in a "
+                                 f"{x1 - x0}x{y1 - y0} px cell")
+            level = float(grid[row, col])
+            out[y0:y1, x0:x1] = level
+            cells.append({"row": row, "col": col, "level": level,
+                          "cell_box": (x0, y0, x1, y1), "inner_box": inner})
+    return out, cells
+
+
+def _font(size: int):
+    try:
+        return ImageFont.truetype("DejaVuSans-Bold.ttf", size)
+    except OSError:
+        try:
+            return ImageFont.truetype("arialbd.ttf", size)
+        except OSError:
+            return ImageFont.load_default()
+
+
+def _fmt(value) -> str:
+    if value is None or math.isnan(float(value)):
+        return "–"
+    return f"{float(value):.1f}".removesuffix(".0")
+
+
+def overlay_numbers(img, boxes_or_centers, requested, measured=None,
+                    font_size: int = 18) -> np.ndarray:
+    """A copy of ``img`` with "req / meas" printed on each region, for looking.
+
+    Args:
+        img: HxWx3 (or HxW) image, float in [0, 1] or uint8.
+        boxes_or_centers: per region, a box (x0, y0, x1, y1), drawn as a rectangle with the
+            text at its centre, or a centre (x, y), drawn as a small circle with the text above.
+        requested: requested level per region.
+        measured: measured blur per region; None or NaN (a failed measurement) prints "–".
+            Omit it to print the requested levels only.
+
+    Returns:
+        HxWx3 uint8 image.
+    """
+    arr = np.asarray(img)
+    if arr.dtype != np.uint8:
+        arr = (np.clip(arr, 0.0, 1.0) * 255.0 + 0.5).astype(np.uint8)
+    if arr.ndim == 2:
+        arr = np.repeat(arr[:, :, None], 3, axis=2)
+    canvas = Image.fromarray(np.ascontiguousarray(arr[:, :, :3]))
+    draw = ImageDraw.Draw(canvas)
+    font = _font(font_size)
+    show_measured = measured is not None
+    if not show_measured:
+        measured = [None] * len(requested)
+    if not len(boxes_or_centers) == len(requested) == len(measured):
+        raise ValueError("boxes_or_centers, requested and measured must have the same length")
+    for region, req, meas in zip(boxes_or_centers, requested, measured):
+        region = [float(v) for v in region]
+        text = f"{_fmt(req)} / {_fmt(meas)}" if show_measured else _fmt(req)
+        if len(region) == 4:
+            x0, y0, x1, y1 = region
+            draw.rectangle((x0, y0, x1 - 1, y1 - 1), outline=(255, 255, 0), width=2)
+            anchor_xy, anchor = ((x0 + x1) / 2, (y0 + y1) / 2), "mm"
+        elif len(region) == 2:
+            x, y = region
+            draw.ellipse((x - 6, y - 6, x + 6, y + 6), outline=(255, 255, 0), width=2)
+            anchor_xy, anchor = (x, y - 10), "mb"
+        else:
+            raise ValueError(f"a region must be a box (4 numbers) or a centre (2), got {region}")
+        draw.text(anchor_xy, text, fill=(255, 255, 255), font=font, anchor=anchor,
+                  stroke_width=2, stroke_fill=(0, 0, 0))
+    return np.asarray(canvas)
