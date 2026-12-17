@@ -1,6 +1,6 @@
 # Checkpoint 2
 
-**Status: in progress (Steps 1-2 done; cards still to render on the cluster).**
+**Status: in progress (Steps 1-2 done, cards rendered; Step 3 code done, the two probe runs still to run on the cluster).**
 
 ## Step 1: probe design
 
@@ -104,6 +104,29 @@ to about 7 points per level.
   `bash jobs/render_phase1.sh cards` → `data/scenes/calib/card_00..03`. `validate_ruler.py`
   skips cards.
 
+## Step 3: one probe run
+
+- `src/bokehfid/probe.py`: `build_probe(meta, map_type, shuffle, level)` gives the map and its
+  regions (sphere centres on boards, the 9 inner boxes on cards, for constant maps too), and
+  `measure_probe(aif_lin, out_lin, probe)` gives one row per region:
+  `region, x, y, D, r, r_aif, confidence, texture_energy, status`. A disc that does not fit the
+  100 px window, or that is not found, gets an empty `r` and `status = failed: ...`. `r_aif` is
+  the sphere's own size on the sharp image, so `r` at D = 0 can be read against it.
+- `scripts/probe_once.py --scene ... --seed 0 --map {voronoi,grid,const} [--level L] [--shuffle 0]`
+  writes `runs/phase2/once/<scene>_<map>_sh<shuffle>_s<seed>/`: output.png, map.png, overlay.png
+  ("D / r" per region), samples.csv, run.json.
+- Both the AIF and the output are measured from 8-bit PNGs via `srgb_to_linear`: the AIF is the
+  same image BokehNet got.
+- Checked without the GPU on synthetic scenes with a fake model that draws a 2·D disc: the
+  script reads back r ≈ 2·D on both kinds.
+
+### Answers (after the two runs)
+
+- At D = 0: …
+- Three levels, r vs D: …
+- Disc shape: …
+- Leakage across cell borders: …
+
 ## Decisions we made
 
 - Texture grid: 3×3, `inner margin = 120 px` (the Step 2 default of 90 px changes to 120), all 15
@@ -111,3 +134,7 @@ to about 7 points per level.
 - Point boards: Voronoi levels ≤ 40 (11 levels), `measure_disc` window stays at 100 px, no extra
   sparse board.
 - `assign_levels`: coverage balanced across the shuffles of one scene, not per run.
+- Level shuffles are seeded by the scene and a shuffle number (0 or 1), not by the run seed
+  (Step 3 prompt changed). The three seeds of one shuffle repeat the same map, so their spread
+  is BokehNet's own randomness and Step 5 can average them per region. For boards and cards
+  alike, both shuffles are drawn in one `assign_levels` call and split.
