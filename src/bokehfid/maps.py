@@ -15,6 +15,11 @@ import math
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
+# What a map unit means to a user following the paper: BokehMe, the renderer behind Genfocus's
+# training data, uses the value as a disc radius in px, so the naive (uncorrected) request for a
+# blur diameter r_star is D = r_star / 2 (Phase 2 Step 6). Based on BokehMe, not on our fit.
+NAIVE_UNITS = "radius"
+
 PROBE_LEVELS = [0, 2, 4, 6, 8, 12, 16, 20, 25, 30, 40, 50, 65, 80, 100]
 # Point boards stop at 40. If map units are a radius, D draws a disc of about 2*D px, and the
 # 100 px window of measure_disc holds discs up to D of about 48 (Phase 2 Step 1, phase2.md).

@@ -5,7 +5,8 @@ Run from the repository root:
 
 Reads runs/phase2/samples.csv and
 - prints the tiling check (untiled against tiled, same scene, map and level);
-- fits kind="texture" (all 4 cards, grid and constant maps pooled, tiled runs only) for the
+- fits kind="texture" (all 4 cards, grid and constant maps pooled, tiled runs only, without the
+  tiling check's constant D = 10 and 30 runs) for the
   dead-zone options a/b/c, with the chosen thresholds, and saves
   runs/phase2/response_texture_{a,b,c}.json (copies in reports/response/);
 - compares threshold pairs: reports/response/threshold_comparison.csv;
@@ -29,6 +30,9 @@ from bokehfid.response import (  # noqa: E402
 KIND = "texture"
 CONF_GRID = (0.0, 0.5, 0.7, 0.8)
 ENERGY_GRID = (0.0, 0.0003, 0.0005)
+# Constant maps at these levels exist only for the tiling check, which is not used in the fit
+# (Phase 2 Step 4 table). Its tiled D = 65 runs are the constant-map runs, so they stay.
+TILING_ONLY_LEVELS = (10, 30)
 D_PROBE = (4, 10, 30, 65)
 COL = {"a": "#257de0", "b": "#f47230", "c": "#00b894"}
 LABEL = {"a": f"a: D ≥ {DEAD_ZONE_D:g} only", "b": "b: all D as they are", "c": "c: blurred cells only (+ P(blurred))"}
@@ -136,6 +140,7 @@ def main():
     df = pd.read_csv(args.csv)
     df = df[df.kind == "card"]
     tiling_check(df)
+    df = df[~((df.map_type == "const") & df.level.isin(TILING_ONLY_LEVELS))]
 
     rows = []
     for cm in CONF_GRID:

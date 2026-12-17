@@ -1,6 +1,6 @@
 # Checkpoint 2
 
-**Status: in progress (Steps 1-4 done; sweep results in `reports/experiments/phase2_sweep.md`; all Step 5 decisions made; Step 5 not started.)**
+**Status: Steps 1-6 done; Checkpoint 2 run on 2026-12-17. Sweep report: `reports/experiments/phase2_sweep.md`.**
 
 ## Step 1: probe design
 
@@ -160,6 +160,158 @@ only:
 - This replaces the Step 1 counts (Q2) and the tutorial's Step 4 table; the Notion pages get
   updated at Checkpoint 2.
 
+## Step 5: the response curve
+
+Code: `src/bokehfid/response.py` (fits), `scripts/analyze_response.py` (run it from the repo
+root). Figure: [figures/phase2_response.png](../figures/phase2_response.png). Curves:
+`reports/response/response_texture_{a,b,c}.json` (also in `runs/phase2/`). Every threshold pair:
+[response/threshold_comparison.csv](../response/threshold_comparison.csv). Readings:
+`reports/phase2_samples.csv` (a copy of `runs/phase2/samples.csv`).
+
+**What goes into the fit.**
+- Tiled runs on the 4 texture cards, with grid and constant maps pooled.
+- The tiling check's constant D = 10 and 30 runs are left out, as the Step 4 table says; its
+  tiled D = 65 runs are the constant-map runs themselves.
+- Readings must have confidence ≥ 0.7 (approved), with no texture-energy filter (approved).
+  That keeps 287 of 349 measured readings.
+- Seeds are averaged per region, giving 160 cells: 66 grid cells (3 seeds each) and 94
+  constant-map boxes (one seed per map, so no seed spread).
+- Each cell is weighted by its number of seeds.
+
+**Fits** (confidence ≥ 0.7, no energy filter):
+
+| kind | dead-zone option | cells | a | b (px) | s (px) | R² | median seed std |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| texture | a: only D ≥ 8 | 135 | 1.667 | 2.06 | 165.5 | 0.964 | 0.63 px |
+| texture | b: every D as it is | 160 | 1.698 | 0.30 | 165.5 | 0.975 | 0.63 px |
+| texture | c: blurred cells + P(blurred \| D) | 144 | 1.675 | 1.57 | 165.5 | 0.970 | 0.63 px |
+
+- **s = 165.5 px is the fitted line's value at D = 100, the end of the data.** The fit
+  found no level where the curve flattens, so s is not a measured saturation.
+- **The isotonic curve (option b)**, in px:
+
+| D | 0 | 2 | 4 | 6 | 8 | 12 | 16 | 20 | 25 | 30 | 40 | 50 | 65 | 80 | 100 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| r | 2.2 | 3.7 | 3.7 | 6.8 | 13.2 | 21.8 | 27.0 | 34.7 | 44.7 | 51.7 | 65.8 | 92.7 | 111.8 | 129.8 | 165.5 |
+| r / 2D | – | 0.92 | 0.46 | 0.57 | 0.82 | 0.91 | 0.84 | 0.87 | 0.89 | 0.86 | 0.82 | 0.93 | 0.86 | 0.81 | 0.83 |
+
+- **The three options differ only below D = 8.** At D = 4:
+  - option b gives 3.7 px (the average of sharp and blurred cells);
+  - option c gives 7.2 px (the blurred cells only);
+  - option a makes no claim.
+  
+  From D = 8 up the three isotonic curves are identical.
+- **Option c's logistic** is P(blurred | D) = 1 / (1 + e^-(−2.39 + 0.556·D)). It gives 50% at
+  D ≈ 4.3 and 95% at D ≈ 9.6.
+- **Thresholds hardly move the curve.**
+  - Over confidence 0–0.8 (no energy filter), the isotonic r at D = 30 stays at 51.7–52.4 px and
+    at D = 65 at 111.8–114.7 px. The slope a stays at 1.66–1.71.
+  - Without the confidence cut, R² drops to 0.91–0.94 (denim's unsure readings). The cut
+    mainly removes noise, not signal.
+  - An energy cut of 0.0005 removes almost all of brick and raises a to 1.83–1.90, with s near
+    135. That fits brick being the card with the least blur, not brick being unreadable,
+    which supports leaving the energy filter off.
+- **Tiling check** (mean r over seed 0's boxes, px; the ratio is untiled / tiled):
+
+| card | D = 10 | D = 30 | D = 65 |
+| --- | --- | --- | --- |
+| bark | 5.0 → 6.5 (1.31) | 56.8 → 74.0 (1.30) | 105.6 → 162.6 (1.54) |
+| brick | 5.5 → 12.4 (2.26) | 56.5 → 73.1 (1.29) | 108.4 → 157.9 (1.46) |
+
+## Step 6: what kind of instrument is BokehNet? (texture, tiled)
+
+These answers were drafted by Claude at the students' request, from the Step 5 numbers.
+
+1. **Convention: radius.**
+   - BokehMe, the renderer behind Genfocus's training data, uses the map value as a disc
+     radius in pixels (`phase0.md`, item 7).
+   - A user following the paper therefore asks for D = r_star / 2. So **`NAIVE_UNITS =
+     "radius"`** (in `maps.py`), and the uncorrected baseline is `D_naive = r_star / 2`.
+   - The data agree: r is closer to 2D than to D at every D ≥ 8.
+2. **Gain and offset against the naive line r = 2D: BokehNet under-blurs by about 15%.**
+   - The gain is a ≈ 1.70 against 2.0 (0.85). The offset is small (b = 0.3 px with option b,
+     2 px with a).
+   - In pixels, the shortfall is 2–5 px for D = 8–25, 8 px at D = 30, and 14 px at D = 40
+     (grid).
+   - On constant maps it is 7 px at D = 50, 18 px at 65, 30 px at 80 and 35 px at 100.
+   - r / 2D falls from about 0.9 (D = 12–30) to about 0.82 (D = 80–100).
+   - **The dead zone:** below D ≈ 8 a cell is left sharp about half the time (50% at D ≈ 4.3),
+     so the average rendered blur there is only 0.46–0.57 × 2D. Changing the requested value
+     can't fix this reliably: whether a cell blurs depends on the rest of the map.
+3. **Saturation: none up to D = 100.**
+   - The isotonic curve keeps rising (129.8 → 165.5 px from D = 80 to 100). The parametric s
+     falls at the end of the data.
+   - Above D = 100 the code clips the map (Phase 0). That is the code's clip, not the model
+     saturating.
+   - The top of the range is the least sure part of the curve:
+     - only 12 constant boxes pass at D = 100 (5 readings are unmeasured, at the ruler's
+       220 px ceiling);
+     - the card means spread by 17.5 px there.
+4. **Content.**
+   - **Points of light don't follow any curve.** BokehNet leaves them sharp or erases them
+     (Step 3). No D value makes a disc, so a correction that only changes the map can't
+     fix points.
+   - **The four textures follow one curve,** with an offset per card. The mean residual
+     against the isotonic curve (D ≥ 8) is:
+     - cobblestone +5.1 px;
+     - brick −0.7 px;
+     - denim −1.4 px;
+     - bark −5.4 px.
+     
+     The spread between cards at one D is 4–8 px up to D = 30, and 15–18 px at D ≥ 40.
+5. **Noise against systematic error.**
+   - **Seed noise is small:** median seed std 0.63 px. It grows with D, from about 0.4 px at
+     D ≤ 12 to about 2–3 px at D = 30–40, which is 3–4% of r.
+   - **The systematic shortfall is 3–12× larger:**
+     - 5 px against 0.4–1.7 px at D = 16–25;
+     - 14 px against 2.9 px at D = 40.
+     
+     So Correction A can remove most of the error.
+   - **What A cannot remove:**
+     - the seed noise;
+     - the spread between cards (residual sd around the curve: 4.2 px on grid cells, 11.3 px
+       on constant boxes);
+     - the dead zone.
+     
+     That leftover is what Correction B (content-aware) could still target.
+
+**Decision-table row: row 2, "a systematic gain/offset", for texture.**
+- r is 0.82–0.93 × the naive 2D at every D ≥ 8, with a shape that rises without saturating.
+  The systematic error (5–35 px) is far larger than the seed noise, so an inverse curve
+  (Correction A) should remove most of it.
+- Row 3 holds in a weaker form: content does matter, but points have no curve at all. The
+  card-to-card offsets (±5 px) and the dead zone are what Phase 4 tests whether
+  content-awareness can fix.
+- Points are reported as a limit of map-only corrections, not given a second curve.
+
+## Checkpoint 2
+
+```txt
+RESULTS
+- runs done: 50 (40 sweep + 12 tiling check, 2 shared); samples kept: points 0 (not measurable,
+  Step 3), texture 287 readings -> 160 seed-averaged cells (confidence >= 0.7, no energy filter)
+- fits (kind: a, b, s, R^2, median seed std), texture only:
+    texture, option a (D >= 8):      1.667, 2.06, 165.5, 0.964, 0.63 px
+    texture, option b (all D):       1.698, 0.30, 165.5, 0.975, 0.63 px
+    texture, option c (blurred only + logistic, 50% at D = 4.3): 1.675, 1.57, 165.5, 0.970, 0.63 px
+    points: none (BokehNet does not blur point lights into discs); all = texture
+- convention: radius; NAIVE_UNITS = "radius" (D_naive = r_star / 2)
+- decision-table row: 2 (systematic gain/offset, texture). BokehNet under-blurs by ~15%
+  (r = 0.82-0.93 x 2D for D >= 8), with no saturation up to D = 100, and the error (5-35 px)
+  is 3-12x the seed noise. Content matters in two places that A can't fix: points stay sharp,
+  and cards sit +-5 px around the curve.
+- disc shape observations: points are not blurred into discs (sharp or erased); texture blur is
+  disc-like enough that the box ruler fits it with confidence 0.8-0.99 (except denim)
+- tiling check: r tiled vs untiled (bark / brick): D = 10: 5.0/6.5, 5.5/12.4;
+  D = 30: 56.8/74.0, 56.5/73.1; D = 65: 105.6/162.6, 108.4/157.9 (untiled 1.3-1.5x)
+FIGURES   reports/figures/phase2_response.png, reports/figures/phase2_probe_round1/card_sheet.png
+SURPRISES / OPEN QUESTIONS
+- dead zone below D = 8: cells blur or stay sharp depending on the rest of the map
+- constant maps give ~8% more blur than grid cells at the same D (pooled; a step at D = 40-50)
+- which dead-zone option Correction A inverts (a, b or c) is open, for Phase 3
+- the top of the curve (D = 80-100) rests on few constant boxes with a wide spread between cards
+```
+
 ## Decisions we made
 
 - Texture grid: 3×3, `inner margin = 120 px` (the Step 2 default of 90 px changes to 120), all 15
@@ -197,3 +349,11 @@ only:
   - **Keep tiled denoising** for the curve, both corrections and the final evaluation. The
     curve holds for tiled runs only, and the report says so. Untiled gives 1.3-1.5x more blur at
     D = 30-65; this is reported as a side finding from the 12 tiling-check runs (no new runs).
+- Step 5 thresholds: **confidence >= 0.7, no texture-energy filter** (approved before the fit).
+  The comparison table shows the curve hardly depends on them.
+- The tiling check's constant D = 10 and 30 runs are not in the fit (as planned in Step 4).
+- `NAIVE_UNITS = "radius"`: the uncorrected baseline asks for D = r_star / 2 (from BokehMe's
+  definition, not from the fit).
+- Decision-table row 2 (systematic gain/offset, texture). Points are reported as a limit of
+  map-only corrections.
+- Open for Phase 3: which dead-zone option (a, b or c) Correction A inverts.
