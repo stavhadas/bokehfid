@@ -76,9 +76,10 @@ def world_to_pixel(xyz, cam: Camera = CAMERA) -> tuple:
     return (cam.width_px / 2 + x * scale, cam.height_px / 2 - y * scale)
 
 
-def sphere_radius_m(depth_m: float, cam: Camera = CAMERA) -> float:
-    """Radius that makes a sphere at ``depth_m`` about POINT_DIAMETER_PX wide."""
-    return POINT_DIAMETER_PX / 2 * depth_m / focal_px(cam)
+def sphere_radius_m(depth_m: float, cam: Camera = CAMERA,
+                    diameter_px: float = POINT_DIAMETER_PX) -> float:
+    """Radius that makes a sphere at ``depth_m`` about ``diameter_px`` wide."""
+    return diameter_px / 2 * depth_m / focal_px(cam)
 
 
 def projected_diameter_px(u: float, v: float, depth_m: float, radius_m: float,
@@ -98,8 +99,13 @@ def _log_spaced(low: float, high: float, count: int) -> list[float]:
     return [low * ratio**i for i in range(count)]
 
 
-def point_layout(seed: int, cam: Camera = CAMERA) -> list[dict]:
-    """Spheres of a point board: 3 or 4 at each of 10 depths, spread over the image grid."""
+def point_layout(seed: int, cam: Camera = CAMERA,
+                 diameter_px: float = POINT_DIAMETER_PX) -> list[dict]:
+    """Spheres of a point board: 3 or 4 at each of 10 depths, spread over the image grid.
+
+    ``diameter_px`` sets the spheres' size in the image. It does not change the random draws, so
+    one seed gives the same centres and depths at every size.
+    """
     rng = random.Random(seed)
     depths = [
         depth
@@ -112,7 +118,7 @@ def point_layout(seed: int, cam: Camera = CAMERA) -> list[dict]:
     for index, (depth, (col, row)) in enumerate(zip(depths, cells)):
         u = GRID_FIRST_PX + col * GRID_PITCH_PX + rng.uniform(-GRID_JITTER_PX, GRID_JITTER_PX)
         v = GRID_FIRST_PX + row * GRID_PITCH_PX + rng.uniform(-GRID_JITTER_PX, GRID_JITTER_PX)
-        radius = sphere_radius_m(depth, cam)
+        radius = sphere_radius_m(depth, cam, diameter_px)
         spheres.append({
             "id": index,
             "xyz": list(pixel_to_world(u, v, depth, cam)),

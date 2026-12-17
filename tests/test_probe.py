@@ -12,6 +12,7 @@ from bokehfid.probe import (
     build_probe,
     check_not_test,
     measure_probe,
+    parse_run_spec,
     probe_levels,
     region_marks,
 )
@@ -89,6 +90,33 @@ def test_grid_probe():
         x0, y0, x1, y1 = region["box"]
         assert 95 <= x1 - x0 <= 105 and 95 <= y1 - y0 <= 105
         assert np.all(probe["map"][y0:y1, x0:x1] == region["D"])
+
+
+def test_const_card_boxes_are_larger():
+    grid = build_probe(CARD_META, "grid")["regions"]
+    const = build_probe(CARD_META, "const", level=40)["regions"]
+    for g, c in zip(grid, const):
+        assert 255 <= c["box"][2] - c["box"][0] <= 265
+        assert 95 <= g["box"][2] - g["box"][0] <= 105
+        # Same cells, same centres.
+        assert (c["box"][0] + c["box"][2]) / 2 == pytest.approx((g["box"][0] + g["box"][2]) / 2)
+
+
+@pytest.mark.parametrize("spec, expected", [
+    ("data/scenes/calib/card_00:grid", ("data/scenes/calib/card_00", "grid", None)),
+    ("points_00:voronoi", ("points_00", "voronoi", None)),
+    ("card_00:const:65", ("card_00", "const", 65.0)),
+    ("C:/x/card_00:const:6.5", ("C:/x/card_00", "const", 6.5)),
+])
+def test_parse_run_spec(spec, expected):
+    assert parse_run_spec(spec) == expected
+
+
+@pytest.mark.parametrize("spec", ["card_00", "card_00:blobs", ":grid", "card_00:const",
+                                  "card_00:grid:20", "card_00:const:abc"])
+def test_parse_run_spec_rejects(spec):
+    with pytest.raises(ValueError):
+        parse_run_spec(spec)
 
 
 @pytest.mark.parametrize("meta", [POINTS_META, CARD_META])

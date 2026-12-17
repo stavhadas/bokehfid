@@ -105,9 +105,10 @@ def main():
     if args.scenes:
         scenes = [args.root / name for name in args.scenes]
     else:
-        # Cards (Phase 2) have no ground-truth renders, so there is nothing to validate on them.
+        # Cards and probe boards (Phase 2) have no ground-truth renders, so there is nothing to
+        # validate on them.
         scenes = sorted(meta.parent for meta in args.root.glob("*/meta.json")
-                        if json.loads(meta.read_text(encoding="utf-8"))["kind"] != "card")
+                        if json.loads(meta.read_text(encoding="utf-8"))["configs"])
     if not scenes:
         sys.exit(f"no rendered scenes in {args.root}")
 

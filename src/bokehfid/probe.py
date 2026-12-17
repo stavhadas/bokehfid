@@ -27,6 +27,10 @@ from bokehfid.measure import DEFAULT_D_GRID, measure_disc, measure_effective_blu
 from bokehfid.validation import LOCKED_TEST_DIR, WINDOW_PX
 
 GRID_N = 3
+# A constant map has no neighbouring levels whose blur could leak in, so its measuring boxes only
+# keep away from the image border and cell edges a little. Larger boxes hold more texture, which
+# makes the ruler's minimum deeper at high D. Inner boxes are then about 261 px.
+CONST_MARGIN_PX = 40
 N_SHUFFLES = 2
 MAP_TYPES = ("voronoi", "grid", "const")
 COLUMNS = ("region", "x", "y", "D", "r", "r_aif", "confidence", "texture_energy", "status")
@@ -75,8 +79,8 @@ def build_probe(meta: dict, map_type: str, shuffle: int = 0, level=None, shape=S
     Returns:
         {"map": float32 HxW, "map_type", "kind", "regions"}, where each region is
         {"id", "D", "center": (x, y)} on boards or {"id", "D", "box": (x0, y0, x1, y1)} on cards.
-        Card regions are the inner boxes of the 3x3 grid, for constant maps too, so the numbers
-        can be compared with the grid runs.
+        Card regions are the inner boxes of a 3x3 grid: 120 px inside each cell for grid maps,
+        CONST_MARGIN_PX for constant maps, which have no neighbouring levels to keep out.
     """
     kind = meta["kind"]
     if kind not in ("points", "card"):
@@ -106,7 +110,8 @@ def build_probe(meta: dict, map_type: str, shuffle: int = 0, level=None, shape=S
             levels = probe_levels(GRID_N * GRID_N, meta["seed"], shuffle)
             probe_map, cells = grid_level_map(levels.reshape(GRID_N, GRID_N), shape)
         else:
-            _, cells = grid_level_map(np.full((GRID_N, GRID_N), level), shape)
+            _, cells = grid_level_map(np.full((GRID_N, GRID_N), level), shape,
+                                      margin=CONST_MARGIN_PX)
             probe_map = constant_map(level, shape)
         regions = _grid_regions(cells)
     return {"map": probe_map, "map_type": map_type, "kind": kind, "regions": regions}
@@ -170,3 +175,27 @@ def measure_probe(aif_lin, out_lin, probe: dict, d_grid=None, details: bool = Fa
 def region_marks(probe: dict) -> list[tuple]:
     """Per region, the centre or box to draw with ``maps.overlay_numbers``."""
     return [reg["center"] if "center" in reg else reg["box"] for reg in probe["regions"]]
+
+
+def parse_run_spec(spec: str) -> tuple[str, str, float | None]:
+    """"SCENE:MAP" or "SCENE:const:LEVEL" -> (scene, map_type, level).
+
+    Split from the right, so a scene path may itself contain a colon.
+    """
+    parts = spec.split(":")
+    if len(parts) >= 2 and parts[-1] in MAP_TYPES:
+        scene, map_type, level = ":".join(parts[:-1]), parts[-1], None
+    elif len(parts) >= 3 and parts[-2] in MAP_TYPES:
+        scene, map_type = ":".join(parts[:-2]), parts[-2]
+        try:
+            level = float(parts[-1])
+        except ValueError:
+            raise ValueError(f"{spec!r}: the level {parts[-1]!r} is not a number") from None
+    else:
+        raise ValueError(f"{spec!r}: expected SCENE:MAP or SCENE:const:LEVEL, MAP one of "
+                         f"{MAP_TYPES}")
+    if not scene:
+        raise ValueError(f"{spec!r}: no scene")
+    if (map_type == "const") != (level is not None):
+        raise ValueError(f"{spec!r}: a level goes with const, and const needs one")
+    return scene, map_type, level

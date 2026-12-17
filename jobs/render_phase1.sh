@@ -4,6 +4,7 @@
 #   bash jobs/render_phase1.sh             # everything
 #   bash jobs/render_phase1.sh preview     # only quick AIF previews of the 8 test scenes
 #   bash jobs/render_phase1.sh cards       # Phase 2: the 4 texture cards card_00..03
+#   bash jobs/render_phase1.sh boards      # Phase 2: probe boards, 8/16 px balls on black/grey
 # Fetch the assets first, where there is internet: python scripts/fetch_polyhaven.py
 # Scenes that already have meta.json are skipped; FORCE=1 renders them again.
 # ONLY="name name" renders just those scenes (and skips the validation).
@@ -79,7 +80,20 @@ case "$MODE" in
                 blender/make_calib_scene.py --kind card --scene-id "card_0$seed" --seed "$seed"
         done
         ;;
-    *) echo "usage: bash jobs/render_phase1.sh [preview|cards]" >&2; exit 2 ;;
+    boards)
+        # Phase 2 Step 3 round 2: points_00's layout (seed 0) with bigger spheres, on black and
+        # dark grey, AIF + depth only.
+        for size in 08 16; do
+            for background in black grey; do
+                run "board_${size}px_$background" calib \
+                    "data/scenes/calib/board_${size}px_$background" \
+                    blender/make_calib_scene.py --kind points --aif-only --seed 0 \
+                    --scene-id "board_${size}px_$background" --point-px "${size#0}" \
+                    --background "$background"
+            done
+        done
+        ;;
+    *) echo "usage: bash jobs/render_phase1.sh [preview|cards|boards]" >&2; exit 2 ;;
 esac
 
 if [ "$MODE" = all ] && [ -z "$ONLY" ]; then

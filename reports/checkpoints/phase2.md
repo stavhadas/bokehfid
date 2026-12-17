@@ -1,6 +1,6 @@
 # Checkpoint 2
 
-**Status: in progress (Steps 1-2 done, cards rendered; Step 3 code done, the two probe runs still to run on the cluster).**
+**Status: in progress (Steps 1-2 done; Step 3 round 1 done, round 2 pending: new point boards and 8 more probe runs. The sweep waits on the points result.)**
 
 ## Step 1: probe design
 
@@ -104,37 +104,145 @@ to about 7 points per level.
   `bash jobs/render_phase1.sh cards` → `data/scenes/calib/card_00..03`. `validate_ruler.py`
   skips cards.
 
-## Step 3: one probe run
+## Step 3: one probe run (experiment report)
 
-- `src/bokehfid/probe.py`: `build_probe(meta, map_type, shuffle, level)` gives the map and its
-  regions (sphere centres on boards, the 9 inner boxes on cards, for constant maps too), and
-  `measure_probe(aif_lin, out_lin, probe)` gives one row per region:
-  `region, x, y, D, r, r_aif, confidence, texture_energy, status`. A disc that does not fit the
-  100 px window, or that is not found, gets an empty `r` and `status = failed: ...`. `r_aif` is
-  the sphere's own size on the sharp image, so `r` at D = 0 can be read against it.
-- `scripts/probe_once.py --scene ... --seed 0 --map {voronoi,grid,const} [--level L] [--shuffle 0]`
-  writes `runs/phase2/once/<scene>_<map>_sh<shuffle>_s<seed>/`:
-  - `sheet.png`: overview of input, depth, map, output, overlay and r against D;
-  - `input.png`, `depth.png` (not used in probe mode, shown for context), `map.png`,
-    `output.png`, `overlay.png` ("D / r" per region);
-  - `r_vs_D.png`: measured r against D with the r = D and r = 2D lines (failed discs as crosses);
-  - `regions.png`: boards: every 100 px measuring window with the 50% contour (the measured
-    disc); cards: input | output of each inner box;
-  - `profiles.png` (boards): mean radial profile per level, to tell a uniform disc (flat, then
-    a sharp drop at r/2) from a soft blob;
-  - `error_curves.png` (cards): the ruler's error curve for each cell, with its minimum, D and 2D;
-  - `samples.csv`, `run.json`. Figure code is in `src/bokehfid/probe_plots.py`.
-- Both the AIF and the output are measured from 8-bit PNGs via `srgb_to_linear`: the AIF is the
-  same image BokehNet got.
-- Checked without the GPU on synthetic scenes with a fake model that draws a 2·D disc: the
-  script reads back r ≈ 2·D on both kinds.
+### Round 1: card_00 (grid) and points_00 (Voronoi), seed 0
 
-### Answers (after the two runs)
+#### 1. Question
 
-- At D = 0: …
-- Three levels, r vs D: …
-- Disc shape: …
-- Leakage across cell borders: …
+Before spending about 2 GPU-hours on the sweep, run BokehNet once per scene type and check that
+the whole chain works and gives sensible numbers. Specifically:
+
+1. Does the measured blur r grow with the requested level D at all?
+2. Is a map unit a **radius** (r ≈ 2D, our Phase 0 hypothesis) or a **diameter** (r ≈ D)?
+3. What does D = 0 give: r ≈ 0, or the "softness floor" seen in Phase 0 (zero-map output vs
+   input, PSNR 36 dB)?
+4. Does BokehNet draw a uniform disc from a point of light, or another shape?
+5. Does blur leak from one map region into its neighbours' measuring areas?
+
+One run takes two minutes, so a wrong unit, convention or margin shows up here instead of after
+the sweep.
+
+#### 2. Setup
+
+| | Texture card | Point board |
+| --- | --- | --- |
+| Scene | `card_00`: one plane of `bark_brown_02` filling the frame at 2 m | `points_00`: 38 emissive white spheres, 2.3–3.0 px wide in the image, on black, on a jittered 7×7 grid (≥ 120 px apart) |
+| Probe map | 3×3 grid, one level per cell (`grid_level_map`) | Voronoi: each pixel gets its nearest sphere's level (`voronoi_level_map`) |
+| Levels | 9 of `PROBE_LEVELS` (0–100) | 38 from `POINT_LEVELS` (0–40, 11 levels, 3–6 spheres each) |
+| Measured where | Inner box of each cell: 120 px inside the cell edge, about 101 × 101 px | A 100 × 100 px window around each sphere centre |
+| Ruler | `measure_effective_blur`: the disc blur of the sharp patch that best matches the output (fitted gain and offset per channel) | `measure_disc`: area of the region above 50% between background and plateau, converted to a diameter; it fails if the disc touches the window edge |
+
+Assignment: the levels come from the scene's seed and shuffle 0 (both shuffles are drawn in one
+`assign_levels` call and split), not from the run seed (see Decisions).
+BokehNet: FLUX.1-dev + BokehNet LoRA, prompt "an excellent photo with a large aperture", guidance
+1.0, 28 steps, tiled denoising, noise seed 0.
+Cost: 111 s (board) and 116 s (card) per `run_bokeh`, 34.3 GiB peak GPU memory, as estimated in
+Phase 0.
+
+#### 3. Procedure
+
+`python scripts/probe_once.py --scene data/scenes/calib/<scene> --seed 0 --map {grid,voronoi}`,
+as one GPU job:
+
+1. Load the scene's `aif.png`: the 8-bit sRGB image BokehNet receives.
+2. Build the probe map and its measuring regions (`probe.build_probe`).
+3. `run_bokeh(pipe, aif, map, seed=0, tiled=True)`.
+4. Convert both the AIF and the output to linear light (`srgb_to_linear`), because blur mixes
+   light linearly. Using the same 8-bit AIF the model saw keeps both sides of the comparison
+   identical.
+5. Measure each region (`probe.measure_probe`). A disc that fails is recorded as
+   `r = empty, status = failed: <reason>`, never as a small number.
+6. Save `samples.csv`, `run.json` and the figures (`src/bokehfid/probe_plots.py`) to
+   `runs/phase2/once/<scene>_<map>_sh0_s0/`:
+   - `sheet.png`: input, depth, map, output, overlay, and r against D on one page;
+   - `overlay.png`: "requested D / measured r" printed on each region;
+   - `r_vs_D.png`: measured r against D with the r = D and r = 2D lines;
+   - `regions.png`: close-ups of what was measured (cards: input | output per box; boards: each
+     window, brightness scaled to its own disc, measured disc outlined in yellow);
+   - `error_curves.png` (cards): the ruler's error against trial diameter per cell;
+   - `profiles.png` (boards): mean brightness against distance from the centre, per level.
+
+Before the GPU run, the whole script was checked on synthetic scenes with a fake model that
+draws a 2·D disc: it read back r ≈ 2·D on both kinds.
+
+#### 4. Results
+
+**Texture card** (`runs/phase2/once/card_00_grid_sh0_s0/`): all 9 cells measured.
+
+| Cell | D | r (px) | r / 2D | confidence |
+| --- | ---: | ---: | ---: | ---: |
+| cell_11 | 0 | 2.7 | – | 0.92 |
+| cell_22 | 2 | 6.5 | 1.61 | 0.97 |
+| cell_00 | 4 | 6.7 | 0.84 | 0.98 |
+| cell_02 | 6 | 12.1 | 1.01 | 0.97 |
+| cell_12 | 8 | 16.6 | 1.04 | 0.98 |
+| cell_21 | 12 | 22.9 | 0.96 | 0.94 |
+| cell_20 | 20 | 36.0 | 0.90 | 0.92 |
+| cell_01 | 40 | 59.0 | 0.74 | 0.79 |
+| cell_10 | 65 | 115.2 | 0.89 | 0.88 |
+
+- r rises steadily with D, and the dots follow the r = 2D line, not r = D (`r_vs_D.png`).
+- Error curves (`error_curves.png`) have deep, narrow minima for D ≤ 20. At D = 40 and 65 the
+  minima are wide and shallow: the 101 px output patch is nearly uniform, so many large
+  diameters fit about equally well.
+- In `output.png` each blurred cell ends at a sharp, straight edge where the map changes level.
+  The sharp D = 0 cell in the middle stays sharp up to its border.
+
+**Point board** (`runs/phase2/once/points_00_voronoi_sh0_s0/`): 7 of 38 spheres measured.
+
+| Outcome | Spheres | Meaning |
+| --- | ---: | --- |
+| measured | 7 | all with D ≤ 4; r = 2.3–4.8 px against r_aif = 2.3–3.0 px (the sharp sphere) |
+| "touches the edge of the window" | 26 | no disc; the 50% region is background structure that reaches the edge |
+| "nothing above the background" | 3 | the window is empty |
+| "window smaller than its disc" | 2 | the border is brighter than the centre (background structure) |
+
+The ruler is not the cause: the sphere's light is missing from the output. If BokehNet spread
+each sphere's light (the AIF window's total) over a disc of diameter 2D, the disc would stand
+this far above the background (linear, median per level):
+
+| D | 4 | 6 | 8 | 12 | 16 | 20 | 25–40 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| expected disc level | 0.100 | 0.036 | 0.028 | 0.013 | 0.008 | 0.005 | ≤ 0.002 |
+| brightest pixel above background, measured | 0.50 | 0.0004 | 0.0011 | 0.0003 | 0.0005 | 0.0012 | 0.001 |
+
+From D = 6 on, the output holds 1–10% of the expected light, so the sphere is **erased**, not
+blurred. At D = 6 the expected disc (0.036 linear, about 52/255 on screen) would be plainly
+visible. Meanwhile BokehNet **painted** faint grey shapes onto the black background: 26.5% of
+output pixels are above 10/255, against 0.03% of the input's (`output.png`, bottom left). In
+`profiles.png` the curves for D ≥ 12 are flat at the background, with no step anywhere.
+
+#### 5. Conclusions
+
+1. **r grows with D**, and the chain (map, model, linear light, ruler) works end to end.
+2. **Map units act as a radius** for texture: r / 2D = 0.96–1.04 for D = 6–12. A user who
+   treats D as a diameter would get about twice the blur they ask for.
+3. **D = 0 is not sharp**: it gives r ≈ 2.7 px on texture. This puts a size on the Phase 0
+   softness floor. D = 2 and 4 give the same 6.5–6.7 px, so below about D = 5 BokehNet does not
+   follow the map; there seems to be a smallest blur it draws. The 16 px latent tokens are a
+   likely reason (Phase 2 reflection question 3).
+4. **High D may fall short** of 2D (0.74–0.90 at D = 20–65), but these readings are the least
+   certain (wide error-curve minima). Constant maps over larger boxes, and three seeds in the
+   sweep, must confirm or reject this.
+5. **No leakage** into the inner boxes: BokehNet follows the map locally and does not spread blur
+   across a map edge. The 120 px margin was enough, perhaps more than needed.
+6. **Disc shape on points can't be judged**: BokehNet erases 2–3 px point lights clipped at
+   white and invents faint structure on black. Even a perfect, energy-conserving blur of such a
+   small sphere would fall to the noise level by D ≈ 25. **The point boards as rendered can't
+   measure BokehNet's response.** This is a result in itself (BokehNet doesn't turn faint small
+   highlights into bokeh), but it means points can't enter the sweep yet.
+   Mini-checkpoint 2a: **the sweep waits** until the points question is settled.
+
+#### 6. Next: round 2
+
+| Change | Why |
+| --- | --- |
+| New boards `board_08px_{black,grey}`, `board_16px_{black,grey}`: points_00's positions (seed 0) with 8 and 16 px spheres, on black and on dark grey (linear 0.05), AIF only (`bash jobs/render_phase1.sh boards`) | A 16 px ball carries (16/2.5)² ≈ 41× the light of a 2.5 px one, so its disc stays visible up to D = 40. Grey tests whether a non-black background stops the invented structure. A 16 px ball at D = 40 makes an ≈ 82 px disc: it still fits the window, and neighbours are ≥ 120 px away. |
+| `points_00` with a constant map, D = 8 | Do the small spheres vanish even when the map has no Voronoi edges? If yes, it's the content, not the map. |
+| `card_00` with constant maps, D = 40 and 65, measured on 3×3 boxes of about 261 px (`CONST_MARGIN_PX = 40`) | Tests the high-D shortfall without neighbouring cells, and larger patches give deeper error-curve minima. |
+| `card_01` (a second texture) with a grid map | Are the radius convention and the 2.7 px floor the same on another material? |
+| `probe_once.py --run SCENE:MAP[:LEVEL]` (repeatable) | All 8 runs in one job with one model load (about 18 min). |
 
 ## Decisions we made
 
@@ -147,3 +255,7 @@ to about 7 points per level.
   (Step 3 prompt changed). The three seeds of one shuffle repeat the same map, so their spread
   is BokehNet's own randomness and Step 5 can average them per region. For boards and cards
   alike, both shuffles are drawn in one `assign_levels` call and split.
+- Step 3 round 1: the 2.5 px point boards can't measure BokehNet (it erases the points). Round 2
+  tries 8 and 16 px balls on black and dark grey, rendered in Blender at points_00's positions.
+- Constant maps on cards are measured on 3×3 boxes with a 40 px margin (about 261 px); grid maps
+  keep the 120 px margin.

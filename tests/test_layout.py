@@ -103,3 +103,14 @@ def test_layouts_are_reproducible():
     assert layout.point_layout(7) == layout.point_layout(7)
     assert layout.point_layout(7) != layout.point_layout(8)
     assert layout.texture_layout(7, SLUGS) == layout.texture_layout(7, list(reversed(SLUGS)))
+
+
+@pytest.mark.parametrize("size", [8.0, 16.0])
+def test_point_layout_size_keeps_positions(size):
+    small, big = layout.point_layout(0), layout.point_layout(0, diameter_px=size)
+    assert len(small) == len(big)
+    for s, b in zip(small, big):
+        assert b["center_px"] == s["center_px"] and b["depth_m"] == s["depth_m"]
+        assert b["radius_m"] == pytest.approx(s["radius_m"] * size / layout.POINT_DIAMETER_PX)
+        assert b["diameter_px"] == pytest.approx(s["diameter_px"] * size / layout.POINT_DIAMETER_PX)
+        assert size <= b["diameter_px"] < size * 1.1
