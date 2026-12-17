@@ -1,6 +1,6 @@
 # Checkpoint 2
 
-**Status: in progress (Steps 1-3 done; Step 4 sweep plan revised to texture only, ready to implement.)**
+**Status: in progress (Steps 1-3 done; Step 4 sweep implemented, ready to run on the cluster.)**
 
 ## Step 1: probe design
 
@@ -143,15 +143,20 @@ only:
 | Grid maps, levels 0–40 (11 levels): 4 cards × 2 shuffles × 3 seeds | 24 | 9 inner boxes (101 px) per run | 72 seed-averaged cells over 11 levels: 6 or 7 per level |
 | Constant maps D = 50, 65, 80, 100: 4 cards × 4 levels × 1 seed | 16 | 9 boxes (261 px) per run, correlated within a run | 4 per level (one per card), no seed spread |
 | Tiling check: constant D = 10, 30, 65 on 2 cards, tiled and untiled, seed 0 | 12 | 9 boxes per run | not used in the fit |
-| **Total** | **52** (about 100 GPU-minutes) | | |
+| **Total** | **52**, of which 2 are shared, so **50 runs** (about 2 hours: about 112 s of BokehNet and 30 s of measuring each) | | |
 
 - The grid's 18 cells per card are drawn over the 11 levels ≤ 40 (both shuffles in one
   `assign_levels` call, as before), so each card covers every level at least once.
 - A reading whose error minimum lies at the end of the ruler's trial range is recorded as
   unmeasurable (flagged, r empty) and left out of the fits.
 - Point boards are not in the sweep. The points result is the Step 3 round-2 finding.
-- Code changes for this come with Step 4: the grid level list in `probe.py`, and the range-end
-  flag in `measure_probe`.
+- Implemented: `probe.sweep_plan()` (the run list), `GRID_LEVELS` (0–40) and the range-end flag
+  in `probe.py`; `scripts/sweep_probe.py` runs the plan (resumable: a run is done once its
+  `run.json` exists) and rebuilds `runs/phase2/samples.csv` after every run; job file
+  `jobs/sweep_phase2.sh`. Checked without the GPU with a fake model that draws a 2·D disc: 5 runs,
+  r = 2D read back, resumed correctly.
+- `samples.csv` columns: run_id, scene, kind, map_type, shuffle, level, seed, tiled, region, x,
+  y, D, r, confidence, texture_energy, status.
 - This replaces the Step 1 counts (Q2) and the tutorial's Step 4 table; the Notion pages get
   updated at Checkpoint 2.
 

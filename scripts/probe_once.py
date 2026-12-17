@@ -41,7 +41,6 @@ import matplotlib.pyplot as plt  # noqa: E402
 from bokehfid import probe_plots  # noqa: E402
 from bokehfid.io import (  # noqa: E402
     load_depth,
-    load_image_float,
     save_png,
     save_run_meta,
     srgb_to_linear,
@@ -51,7 +50,8 @@ from bokehfid.probe import (  # noqa: E402
     COLUMNS,
     MAP_TYPES,
     build_probe,
-    check_not_test,
+    execute,
+    load_scene,
     measure_probe,
     parse_run_spec,
     region_marks,
@@ -90,14 +90,10 @@ def csv_text(rows) -> str:
 
 def prepare(scene, map_type, level, shuffle, seed, out_root) -> dict:
     """Everything a run needs before the model: scene, probe map, AIF, output folder."""
-    scene_dir = check_not_test(scene)
-    meta = json.loads((scene_dir / "meta.json").read_text(encoding="utf-8"))
+    scene_dir, meta, aif = load_scene(scene)
     probe = build_probe(meta, map_type, shuffle=shuffle, level=level)
     name = f"{scene_dir.name}_{map_type}"
     name += f"_L{level:g}" if map_type == "const" else f"_sh{shuffle}"
-    # The 8-bit sRGB image BokehNet gets. Its linear copy is the sharp reference, so both sides
-    # of the measurement start from the same pixels.
-    aif = load_image_float(scene_dir / "aif.png")
     return {"scene_dir": scene_dir, "probe": probe, "name": name, "aif": aif,
             "map_type": map_type, "level": level, "shuffle": shuffle, "seed": seed,
             "out_dir": out_root / f"{name}_s{seed}"}
@@ -105,15 +101,12 @@ def prepare(scene, map_type, level, shuffle, seed, out_root) -> dict:
 
 def run_one(pipe, run: dict, steps: int):
     """Run BokehNet on one prepared probe, measure it and save every output."""
-    from bokehfid.genfocus_wrapper import run_bokeh
-
     scene_dir, probe, name, aif = run["scene_dir"], run["probe"], run["name"], run["aif"]
     out_dir = run["out_dir"]
     out_dir.mkdir(parents=True, exist_ok=True)
     print(f"\n=== {name}: {len(probe['regions'])} regions, levels "
           f"{sorted({reg['D'] for reg in probe['regions']})}", flush=True)
-    out, info = run_bokeh(pipe, aif, probe["map"], seed=run["seed"], steps=steps, tiled=True,
-                          return_info=True)
+    out, info = execute(pipe, aif, probe["map"], run["seed"], steps, tiled=True)
     save_png(out_dir / "output.png", out)
 
     aif_lin, out_lin = srgb_to_linear(aif), srgb_to_linear(out)

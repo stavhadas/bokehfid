@@ -49,15 +49,19 @@ Each run tests many levels at once: different regions get different D.
 
 | Map | Used on | What it is | Measured where |
 | --- | --- | --- | --- |
-| **Grid** (`grid_level_map`) | texture cards | 3 × 3 cells, one level each | the cell's **inner box**: 120 px inside the cell edge, about 101 × 101 px |
+| **Grid** (`grid_level_map`) | texture cards | 3 × 3 cells, one level each, levels 0–40 | the cell's **inner box**: 120 px inside the cell edge, about 101 × 101 px |
 | **Voronoi** (`voronoi_level_map`) | point boards | every pixel gets the level of its nearest sphere | a 100 × 100 px window around each sphere |
-| **Constant** (`constant_map`) | either | one level everywhere | cards: a 3 × 3 grid of about 261 px boxes (40 px margin); boards: every sphere |
+| **Constant** (`constant_map`) | either (in the sweep: cards, levels 50–100) | one level everywhere | cards: a 3 × 3 grid of about 261 px boxes (40 px margin); boards: every sphere |
 
 **Why a margin.** The model sees the map, but the blur of a region spills over its edge: a
 neighbour at D = 100 blurs up to about 100 px into the cell (radius hypothesis). The map also
 reaches the model through 16 px latent tokens, so a step in the map is soft over about 20 px.
 Hence 120 px. A constant map has no neighbours at other levels, so its boxes only keep a small
 distance from the cell and image edges, and can be much larger.
+
+**Why grid maps stop at D = 40.** A 101 px box blurred by much more than 100 px comes out as
+flat colour, which can't be measured (Step 3 round 2). Levels 50–100 are therefore measured with
+constant maps on 261 px boxes.
 
 **Why points stop at D = 40.** The disc around a sphere has to fit in its 100 px window, and under
 the radius hypothesis D draws a disc of about 2D px.
@@ -139,6 +143,13 @@ output ≈ a · (AIF ⊛ disc_d) + b        separately for R, G and B
   big d makes it uniform too.
 - **texture_energy** = mean squared gradient of the sharp box. A smooth or flat patch says
   little about blur, whatever the model did.
+
+**When the patch is blurred flat.** If the error keeps falling all the way to the largest trial
+diameter, the output patch is flat and the true blur could be anything above it. The ruler's
+number is then just the end of the trial range, and its confidence is meaningless (very small
+trial blurs fit a flat patch so badly that the minimum looks deep). Such a reading is recorded
+with an empty r and status `unmeasured: error minimum at the end of the trial range`, and kept
+out of the fits.
 
 The sweep's analysis (Step 5) drops texture rows with low confidence or texture energy. The
 thresholds are decided before looking at the fitted curve.
@@ -238,8 +249,10 @@ every region), the run time, peak GPU memory and the git commit.
 
 ## 10. From runs to the response curve (Steps 4–5)
 
-- The **sweep** repeats this for every scene × map × shuffle × seed and appends all rows to one
-  `samples.csv`.
+- The **sweep** (`scripts/sweep_probe.py`) repeats this for every run of the plan: grid maps
+  (0–40) on 4 cards × 2 shuffles × 3 seeds, constant maps (50–100) on 4 cards, and the tiling
+  check. All rows go into one `runs/phase2/samples.csv`. Point boards are not in the sweep:
+  BokehNet does not blur points into discs (Step 3), so they give no curve to fit.
 - For each region, average r over its **three seeds**. The mean is the response; the standard
   deviation is the model's randomness. Never average across different regions, levels or scenes
   before fitting.

@@ -5,6 +5,10 @@ region. Point boards get a Voronoi map, one level per sphere, measured with ``me
 Texture cards get a 3x3 grid, measured with ``measure_effective_blur`` on each cell's inner box.
 Either kind can also get a constant map.
 
+Since Step 3, the response curve comes from texture only (BokehNet does not blur point lights
+into discs), so grid maps use levels up to 40 and constant maps carry 50-100. The Step 4 sweep is
+planned here too (``sweep_plan``), so that scripts/sweep_probe.py only runs it.
+
 The levels depend on the scene and the shuffle number only, not on the run seed. The seeds of one
 shuffle therefore repeat exactly the same map, and their spread is BokehNet's own randomness.
 
@@ -12,6 +16,9 @@ No torch here, so this module can be tested without the model.
 """
 
 from pathlib import Path
+
+import csv
+import json
 
 import numpy as np
 
@@ -23,6 +30,7 @@ from bokehfid.maps import (
     grid_level_map,
     voronoi_level_map,
 )
+from bokehfid.io import load_image_float
 from bokehfid.measure import DEFAULT_D_GRID, measure_disc, measure_effective_blur_boxes
 from bokehfid.validation import LOCKED_TEST_DIR, WINDOW_PX
 
@@ -35,6 +43,11 @@ N_SHUFFLES = 2
 MAP_TYPES = ("voronoi", "grid", "const")
 COLUMNS = ("region", "x", "y", "D", "r", "r_aif", "confidence", "texture_energy", "status")
 SHAPE = (1024, 1024)
+# Grid cells are 101 px boxes, which can't measure blurs much above 100 px (they come out flat),
+# so grid maps stop at 40 (r about 80 px). Levels 50-100 are measured with constant maps.
+GRID_LEVELS = [level for level in PROBE_LEVELS if level <= 40]
+CONST_LEVELS = [level for level in PROBE_LEVELS if level > 40]
+UNMEASURED = "unmeasured: error minimum at the end of the trial range"
 
 
 def check_not_test(scene_dir) -> Path:
@@ -107,7 +120,7 @@ def build_probe(meta: dict, map_type: str, shuffle: int = 0, level=None, shape=S
                    for s, c, d in zip(spheres, centers, levels)]
     else:
         if map_type == "grid":
-            levels = probe_levels(GRID_N * GRID_N, meta["seed"], shuffle)
+            levels = probe_levels(GRID_N * GRID_N, meta["seed"], shuffle, GRID_LEVELS)
             probe_map, cells = grid_level_map(levels.reshape(GRID_N, GRID_N), shape)
         else:
             _, cells = grid_level_map(np.full((GRID_N, GRID_N), level), shape,
@@ -146,7 +159,9 @@ def measure_probe(aif_lin, out_lin, probe: dict, d_grid=None, details: bool = Fa
     image (the sphere's own size). A disc that does not fit its window, or that cannot be found,
     gets ``r = None`` and a status starting with "failed".
     Cards: ``r`` is the effective disc blur of the inner box, with its confidence and texture
-    energy. ``d_grid`` is passed to the texture ruler (default: its own grid).
+    energy. ``d_grid`` is passed to the texture ruler (default: its own grid). If the error is
+    lowest at the largest trial diameter, the box was blurred flat and the true blur may be
+    anywhere above it: ``r = None`` and status UNMEASURED (its confidence is meaningless then).
 
     With ``details=True`` returns (rows, details), one dict per region with what the ruler saw,
     for the figures: on boards ``plateau`` and ``background`` of the output disc (None when
@@ -166,8 +181,10 @@ def measure_probe(aif_lin, out_lin, probe: dict, d_grid=None, details: bool = Fa
         fits = measure_effective_blur_boxes(aif_lin, [out_lin], [reg["box"] for reg in regions],
                                             grid)[0]
         for region, fit in zip(regions, fits):
-            rows.append(_row(region, r=fit["d_eff"], confidence=fit["confidence"],
-                             texture_energy=fit["texture_energy"], status="ok"))
+            at_end = int(np.argmin(fit["err_curve"])) == len(grid) - 1
+            rows.append(_row(region, r=None if at_end else fit["d_eff"],
+                             confidence=fit["confidence"], texture_energy=fit["texture_energy"],
+                             status=UNMEASURED if at_end else "ok"))
             extra.append({"d_grid": grid, "err_curve": fit["err_curve"]})
     return (rows, extra) if details else rows
 
@@ -199,3 +216,133 @@ def parse_run_spec(spec: str) -> tuple[str, str, float | None]:
     if (map_type == "const") != (level is not None):
         raise ValueError(f"{spec!r}: a level goes with const, and const needs one")
     return scene, map_type, level
+
+
+# --- running a probe -----------------------------------------------------------------------------
+
+def load_scene(scene_dir) -> tuple[Path, dict, np.ndarray]:
+    """(resolved folder, meta.json, AIF). The AIF is the 8-bit sRGB PNG, float in [0, 1]: the
+    image BokehNet gets. Refuses the locked test scenes."""
+    scene_dir = check_not_test(scene_dir)
+    meta = json.loads((scene_dir / "meta.json").read_text(encoding="utf-8"))
+    return scene_dir, meta, load_image_float(scene_dir / "aif.png")
+
+
+def execute(pipe, aif, probe_map, seed: int, steps: int = 28, tiled: bool = True):
+    """Run BokehNet on one probe map: (output, info with "seconds" and "peak_memory_bytes")."""
+    from bokehfid.genfocus_wrapper import run_bokeh  # torch only here
+
+    return run_bokeh(pipe, aif, probe_map, seed=seed, steps=steps, tiled=tiled, return_info=True)
+
+
+# --- the Step 4 sweep ----------------------------------------------------------------------------
+
+SWEEP_CARDS = ("card_00", "card_01", "card_02", "card_03")
+SWEEP_SEEDS = (0, 1, 2)
+TILING_CARDS = ("card_00", "card_01")
+TILING_LEVELS = (10, 30, 65)
+SWEEP_COLUMNS = ("run_id", "scene", "kind", "map_type", "shuffle", "level", "seed", "tiled",
+                 "region", "x", "y", "D", "r", "confidence", "texture_energy", "status")
+
+
+def run_id(scene: str, map_type: str, seed: int, tiled: bool = True, shuffle: int = 0,
+           level=None) -> str:
+    """A run's name, e.g. card_00_grid_sh1_s2 or card_01_const_L65_s0_untiled."""
+    name = f"{scene}_{map_type}"
+    name += f"_L{level:g}" if map_type == "const" else f"_sh{shuffle}"
+    name += f"_s{seed}"
+    return name if tiled else name + "_untiled"
+
+
+def sweep_plan() -> list[dict]:
+    """Every run of the Phase 2 sweep, in a fixed order (see phase2.md, Step 4).
+
+    - grid: 4 cards x 2 shuffles x 3 seeds, levels 0-40;
+    - const: 4 cards x (50, 65, 80, 100) x seed 0;
+    - tiling: constant D = 10, 30, 65 on 2 cards, tiled and untiled, seed 0.
+    A run that two parts share (tiled constant 65 on card_00 and card_01) is listed once, with
+    both parts in ``parts``.
+    """
+    runs: dict[str, dict] = {}
+
+    def add(part, scene, map_type, seed, tiled=True, shuffle=0, level=None):
+        rid = run_id(scene, map_type, seed, tiled, shuffle, level)
+        if rid in runs:
+            runs[rid]["parts"].append(part)
+            return
+        runs[rid] = {"run_id": rid, "scene": scene, "map_type": map_type, "seed": seed,
+                     "tiled": tiled, "shuffle": shuffle if map_type != "const" else None,
+                     "level": level, "parts": [part]}
+
+    for scene in SWEEP_CARDS:
+        for shuffle in range(N_SHUFFLES):
+            for seed in SWEEP_SEEDS:
+                add("grid", scene, "grid", seed, shuffle=shuffle)
+    for scene in SWEEP_CARDS:
+        for level in CONST_LEVELS:
+            add("const", scene, "const", 0, level=float(level))
+    for scene in TILING_CARDS:
+        for level in TILING_LEVELS:
+            for tiled in (True, False):
+                add("tiling", scene, "const", 0, tiled=tiled, level=float(level))
+    return list(runs.values())
+
+
+def sweep_rows(run: dict, kind: str, rows: list[dict]) -> list[dict]:
+    """measure_probe rows with the run's columns added, in SWEEP_COLUMNS order."""
+    out = []
+    for row in rows:
+        record = dict.fromkeys(SWEEP_COLUMNS)
+        record.update({key: row[key] for key in SWEEP_COLUMNS if key in row})
+        record.update(run_id=run["run_id"], scene=run["scene"], kind=kind,
+                      map_type=run["map_type"], shuffle=run["shuffle"], level=run["level"],
+                      seed=run["seed"], tiled=run["tiled"])
+        out.append(record)
+    return out
+
+
+def _fmt(value):
+    if value is None:
+        return ""
+    if isinstance(value, float):
+        return f"{value:.4f}"
+    return value
+
+
+def write_csv(path, rows, columns=SWEEP_COLUMNS):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=columns)
+        writer.writeheader()
+        writer.writerows({key: _fmt(row.get(key)) for key in columns} for row in rows)
+
+
+def run_done(run_dir) -> bool:
+    """A run is complete once its run.json exists: it is written last."""
+    return (Path(run_dir) / "run.json").is_file()
+
+
+def collect_samples(sweep_dir, out_csv) -> int:
+    """Rebuild the sweep's samples.csv from the finished runs' own CSVs, in plan order.
+
+    Rebuilding (rather than appending) means a run killed half-way never leaves partial or
+    duplicate rows. Returns the number of rows written.
+    """
+    sweep_dir = Path(sweep_dir)
+    rows = []
+    for run in sweep_plan():
+        run_dir = sweep_dir / run["run_id"]
+        if not run_done(run_dir):
+            continue
+        with (run_dir / "samples.csv").open(newline="", encoding="utf-8") as handle:
+            rows += list(csv.DictReader(handle))
+    out_csv = Path(out_csv)
+    out_csv.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out_csv.with_suffix(".tmp")
+    with tmp.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=SWEEP_COLUMNS)
+        writer.writeheader()
+        writer.writerows(rows)
+    tmp.replace(out_csv)
+    return len(rows)

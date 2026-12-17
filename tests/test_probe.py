@@ -229,3 +229,67 @@ def test_radial_profile_of_a_disc():
     img[np.hypot(cols + 0.5 - 50.5, rows + 0.5 - 50.5) <= 20] = 1.0
     profile = radial_profile(img, (50.5, 50.5), 50)
     assert np.all(profile[:19] == 1.0) and np.all(profile[21:] == 0.0)
+
+
+# --- the sweep ------------------------------------------------------------------------------
+
+def test_grid_levels_capped_at_40():
+    from bokehfid.probe import GRID_LEVELS
+
+    assert max(GRID_LEVELS) == 40 and len(GRID_LEVELS) == 11
+    for seed in range(4):
+        both = np.concatenate([probe_levels(9, seed, s, GRID_LEVELS) for s in (0, 1)])
+        assert set(both) == set(GRID_LEVELS)  # each card covers every level
+        assert np.all(build_probe({"kind": "card", "seed": seed}, "grid")["map"] <= 40)
+
+
+def test_flat_box_is_unmeasured():
+    # A blur far beyond the trial range: the error keeps falling to the last trial diameter.
+    probe = build_probe(CARD_META, "const", level=40)
+    aif = card_image()
+    rows = measure_probe(aif, disc_blur(aif, 60.0), probe, d_grid=np.arange(0, 20.5, 1.0))
+    from bokehfid.probe import UNMEASURED
+
+    assert all(row["r"] is None and row["status"] == UNMEASURED for row in rows)
+
+
+def test_sweep_plan():
+    from bokehfid.probe import sweep_plan
+
+    plan = sweep_plan()
+    ids = [run["run_id"] for run in plan]
+    assert len(ids) == len(set(ids)) == 50
+    assert plan == sweep_plan()  # deterministic
+    parts = [part for run in plan for part in run["parts"]]
+    assert parts.count("grid") == 24 and parts.count("const") == 16 and parts.count("tiling") == 12
+    assert sum(not run["tiled"] for run in plan) == 6
+    assert all(run["level"] > 40 for run in plan if run["parts"] == ["const"])
+    assert "card_01_const_L65_s0_untiled" in ids and "card_03_grid_sh1_s2" in ids
+    shared = [run for run in plan if len(run["parts"]) == 2]
+    assert {run["run_id"] for run in shared} == {"card_00_const_L65_s0", "card_01_const_L65_s0"}
+
+
+def test_sweep_rows_and_collect(tmp_path):
+    from bokehfid.probe import (SWEEP_COLUMNS, collect_samples, sweep_plan, sweep_rows,
+                                write_csv)
+
+    plan = sweep_plan()
+    rows = [{"region": "cell_00", "x": 1.0, "y": 2.0, "D": 8.0, "r": 16.5, "r_aif": None,
+             "confidence": 0.9, "texture_energy": 0.01, "status": "ok"},
+            {"region": "cell_01", "x": 3.0, "y": 4.0, "D": 40.0, "r": None, "r_aif": None,
+             "confidence": 0.9, "texture_energy": 0.01, "status": "unmeasured: x"}]
+    done = [plan[3], plan[0]]  # finished out of order
+    for run in done:
+        records = sweep_rows(run, "card", rows)
+        assert list(records[0]) == list(SWEEP_COLUMNS)
+        assert records[0]["run_id"] == run["run_id"] and records[0]["kind"] == "card"
+        write_csv(tmp_path / run["run_id"] / "samples.csv", records)
+        (tmp_path / run["run_id"] / "run.json").write_text("{}")
+    # A run without run.json (killed) is left out.
+    write_csv(tmp_path / plan[1]["run_id"] / "samples.csv", sweep_rows(plan[1], "card", rows))
+    out = tmp_path / "samples.csv"
+    assert collect_samples(tmp_path, out) == 4
+    lines = out.read_text().splitlines()
+    assert lines[0] == ",".join(SWEEP_COLUMNS)
+    assert lines[1].startswith(plan[0]["run_id"])  # plan order
+    assert ",16.5000," in lines[1] and ",,0.9000," in lines[2]  # empty r for unmeasured
