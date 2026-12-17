@@ -5,8 +5,19 @@ Needs a GPU. Examples:
     python scripts/probe_once.py --scene data/scenes/calib/points_00 --seed 0 --map voronoi
     python scripts/probe_once.py --scene data/scenes/calib/card_01 --seed 0 --map const --level 65
 --shuffle (0 or 1) picks the level assignment; --seed only seeds BokehNet's noise, so the seeds
-of one shuffle repeat the same map. Writes runs/phase2/once/<run>/: output.png, map.png,
-overlay.png, samples.csv and run.json.
+of one shuffle repeat the same map. Writes runs/phase2/once/<run>/:
+    sheet.png       overview: input, depth, map, output, overlay, r against D
+    input.png       the all-in-focus image BokehNet got
+    depth.png       the scene's depth (not used in probe mode; needs an EXR-capable OpenCV)
+    map.png         the probe map, requested D per pixel
+    output.png      BokehNet's output
+    overlay.png     the output with "requested D / measured r" on each region
+    r_vs_D.png      measured r against D, with the r = D and r = 2D lines
+    regions.png     close-ups of every measured region (boards: the disc and its 50% contour;
+                    cards: input | output of each inner box)
+    profiles.png    boards: mean radial brightness profile per level (disc or blob?)
+    error_curves.png  cards: the ruler's error curve for each cell
+    samples.csv, run.json
 """
 
 import argparse
@@ -24,7 +35,9 @@ import matplotlib  # noqa: E402
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
+from bokehfid import probe_plots  # noqa: E402
 from bokehfid.io import (  # noqa: E402
+    load_depth,
     load_image_float,
     save_png,
     save_run_meta,
@@ -41,6 +54,11 @@ from bokehfid.probe import (  # noqa: E402
 )
 
 MAX_LEVEL = 100
+
+
+def save_figure(figure, path: Path, dpi=110):
+    figure.savefig(path, dpi=dpi)
+    plt.close(figure)
 
 
 def save_map_figure(path: Path, probe_map, title: str):
@@ -103,12 +121,34 @@ def main():
                           return_info=True)
     save_png(out_dir / "output.png", out)
 
-    rows = measure_probe(srgb_to_linear(aif), srgb_to_linear(out), probe)
+    aif_lin, out_lin = srgb_to_linear(aif), srgb_to_linear(out)
+    rows, details = measure_probe(aif_lin, out_lin, probe, details=True)
 
+    try:
+        depth = load_depth(scene_dir)
+    except (OSError, KeyError, ValueError) as error:
+        print(f"no depth figure: {error}")
+        depth = None
+    save_png(out_dir / "input.png", aif)
     save_map_figure(out_dir / "map.png", probe["map"], f"{name}: requested D")
     overlay = overlay_numbers(out, region_marks(probe), [row["D"] for row in rows],
-                              [row["r"] for row in rows])
-    save_png(out_dir / "overlay.png", overlay / 255.0)
+                              [row["r"] for row in rows]) / 255.0
+    save_png(out_dir / "overlay.png", overlay)
+    if depth is not None:
+        save_figure(probe_plots.depth_figure(depth, scene_dir.name), out_dir / "depth.png")
+    save_figure(probe_plots.sheet_figure(aif, depth, probe["map"], out, overlay, rows,
+                                         probe["kind"], name), out_dir / "sheet.png", dpi=90)
+    save_figure(probe_plots.r_vs_d_figure(rows, probe["kind"], name), out_dir / "r_vs_D.png")
+    if probe["kind"] == "points":
+        save_figure(probe_plots.point_regions_figure(out_lin, rows, details, name),
+                    out_dir / "regions.png")
+        save_figure(probe_plots.point_profiles_figure(out_lin, rows, details, name),
+                    out_dir / "profiles.png")
+    else:
+        save_figure(probe_plots.card_regions_figure(aif, out, rows, probe, name),
+                    out_dir / "regions.png")
+        save_figure(probe_plots.card_error_figure(rows, details, name),
+                    out_dir / "error_curves.png")
     text = csv_text(rows)
     (out_dir / "samples.csv").write_text(text, encoding="utf-8")
     save_run_meta(out_dir / "run.json", {

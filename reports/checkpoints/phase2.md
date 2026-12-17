@@ -113,8 +113,17 @@ to about 7 points per level.
   100 px window, or that is not found, gets an empty `r` and `status = failed: ...`. `r_aif` is
   the sphere's own size on the sharp image, so `r` at D = 0 can be read against it.
 - `scripts/probe_once.py --scene ... --seed 0 --map {voronoi,grid,const} [--level L] [--shuffle 0]`
-  writes `runs/phase2/once/<scene>_<map>_sh<shuffle>_s<seed>/`: output.png, map.png, overlay.png
-  ("D / r" per region), samples.csv, run.json.
+  writes `runs/phase2/once/<scene>_<map>_sh<shuffle>_s<seed>/`:
+  - `sheet.png`: overview of input, depth, map, output, overlay and r against D;
+  - `input.png`, `depth.png` (not used in probe mode, shown for context), `map.png`,
+    `output.png`, `overlay.png` ("D / r" per region);
+  - `r_vs_D.png`: measured r against D with the r = D and r = 2D lines (failed discs as crosses);
+  - `regions.png`: boards: every 100 px measuring window with the 50% contour (the measured
+    disc); cards: input | output of each inner box;
+  - `profiles.png` (boards): mean radial profile per level, to tell a uniform disc (flat, then
+    a sharp drop at r/2) from a soft blob;
+  - `error_curves.png` (cards): the ruler's error curve for each cell, with its minimum, D and 2D;
+  - `samples.csv`, `run.json`. Figure code is in `src/bokehfid/probe_plots.py`.
 - Both the AIF and the output are measured from 8-bit PNGs via `srgb_to_linear`: the AIF is the
   same image BokehNet got.
 - Checked without the GPU on synthetic scenes with a fake model that draws a 2·D disc: the

@@ -150,3 +150,54 @@ def test_card_measured():
         assert row["confidence"] > 0.5
         assert row["texture_energy"] > 0
         assert row["r_aif"] is None and row["status"] == "ok"
+
+
+# --- figures --------------------------------------------------------------------------------
+
+def test_figures_draw(tmp_path):
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    from bokehfid import probe_plots
+
+    board = board_image()
+    for map_type, level in (("voronoi", None), ("const", 40)):
+        probe = build_probe(POINTS_META, map_type, level=level)
+        out = disc_blur(board, 20.0 if level is None else 110.0)
+        rows, details = measure_probe(board, out, probe, details=True)
+        rgb = np.repeat(np.clip(out, 0, 1)[..., None], 3, axis=2)
+        figures = [probe_plots.sheet_figure(rgb, None, probe["map"], rgb, rgb, rows, "points"),
+                   probe_plots.point_regions_figure(out, rows, details),
+                   probe_plots.point_profiles_figure(out, rows, details)]
+        for k, figure in enumerate(figures):
+            figure.savefig(tmp_path / f"{map_type}_{k}.png", dpi=30)
+            plt.close(figure)
+
+    card = card_image()
+    probe = build_probe(CARD_META, "grid")
+    out = disc_blur(card, 8.0)
+    rows, details = measure_probe(card, out, probe, d_grid=np.arange(0, 20.5, 1.0), details=True)
+    assert len(details[0]["err_curve"]) == 21
+    rgb_in = np.repeat(card[..., None], 3, axis=2)
+    rgb_out = np.repeat(out[..., None], 3, axis=2)
+    depth = np.full(SHAPE, 2.0, dtype=np.float32)
+    figures = [probe_plots.sheet_figure(rgb_in, depth, probe["map"], rgb_out, rgb_out, rows, "card"),
+               probe_plots.card_regions_figure(rgb_in, rgb_out, rows, probe),
+               probe_plots.card_error_figure(rows, details),
+               probe_plots.depth_figure(depth)]
+    for k, figure in enumerate(figures):
+        figure.savefig(tmp_path / f"card_{k}.png", dpi=30)
+        plt.close(figure)
+    assert len(list(tmp_path.glob("*.png"))) == 10
+
+
+def test_radial_profile_of_a_disc():
+    from bokehfid.probe_plots import radial_profile
+
+    img = np.zeros((101, 101))
+    rows, cols = np.indices(img.shape)
+    img[np.hypot(cols + 0.5 - 50.5, rows + 0.5 - 50.5) <= 20] = 1.0
+    profile = radial_profile(img, (50.5, 50.5), 50)
+    assert np.all(profile[:19] == 1.0) and np.all(profile[21:] == 0.0)

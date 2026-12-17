@@ -23,7 +23,7 @@ from bokehfid.maps import (
     grid_level_map,
     voronoi_level_map,
 )
-from bokehfid.measure import measure_disc, measure_effective_blur_boxes
+from bokehfid.measure import DEFAULT_D_GRID, measure_disc, measure_effective_blur_boxes
 from bokehfid.validation import LOCKED_TEST_DIR, WINDOW_PX
 
 GRID_N = 3
@@ -124,17 +124,17 @@ def _row(region, **values) -> dict:
 
 
 def _disc(img_lin, center):
-    """(diameter, status). A sphere is there, so finding nothing is a failure too."""
+    """(diameter, status, fit). A sphere is there, so finding nothing is a failure too."""
     try:
-        diameter = measure_disc(img_lin, center, WINDOW_PX)["diameter_px"]
+        fit = measure_disc(img_lin, center, WINDOW_PX)
     except ValueError as error:
-        return None, f"failed: {error}"
-    if diameter <= 0:
-        return None, "failed: nothing above the background"
-    return diameter, "ok"
+        return None, f"failed: {error}", None
+    if fit["diameter_px"] <= 0:
+        return None, "failed: nothing above the background", fit
+    return fit["diameter_px"], "ok", fit
 
 
-def measure_probe(aif_lin, out_lin, probe: dict, d_grid=None) -> list[dict]:
+def measure_probe(aif_lin, out_lin, probe: dict, d_grid=None, details: bool = False):
     """One row (see COLUMNS) per region of the probe, measured in linear light.
 
     Boards: ``r`` is the disc diameter in the output, ``r_aif`` the same measurement on the sharp
@@ -142,20 +142,29 @@ def measure_probe(aif_lin, out_lin, probe: dict, d_grid=None) -> list[dict]:
     gets ``r = None`` and a status starting with "failed".
     Cards: ``r`` is the effective disc blur of the inner box, with its confidence and texture
     energy. ``d_grid`` is passed to the texture ruler (default: its own grid).
+
+    With ``details=True`` returns (rows, details), one dict per region with what the ruler saw,
+    for the figures: on boards ``plateau`` and ``background`` of the output disc (None when
+    measure_disc raised), on cards ``d_grid`` and ``err_curve``.
     """
     regions = probe["regions"]
+    rows, extra = [], []
     if probe["kind"] == "points":
-        rows = []
         for region in regions:
-            r, status = _disc(out_lin, region["center"])
-            r_aif, _ = _disc(aif_lin, region["center"])
+            r, status, fit = _disc(out_lin, region["center"])
+            r_aif, _, _ = _disc(aif_lin, region["center"])
             rows.append(_row(region, r=r, r_aif=r_aif, status=status))
-        return rows
-    fits = measure_effective_blur_boxes(aif_lin, [out_lin], [reg["box"] for reg in regions],
-                                        d_grid)[0]
-    return [_row(region, r=fit["d_eff"], confidence=fit["confidence"],
-                 texture_energy=fit["texture_energy"], status="ok")
-            for region, fit in zip(regions, fits)]
+            extra.append({"plateau": fit["plateau"] if fit else None,
+                          "background": fit["background"] if fit else None})
+    else:
+        grid = DEFAULT_D_GRID if d_grid is None else np.asarray(d_grid, dtype=np.float64)
+        fits = measure_effective_blur_boxes(aif_lin, [out_lin], [reg["box"] for reg in regions],
+                                            grid)[0]
+        for region, fit in zip(regions, fits):
+            rows.append(_row(region, r=fit["d_eff"], confidence=fit["confidence"],
+                             texture_energy=fit["texture_energy"], status="ok"))
+            extra.append({"d_grid": grid, "err_curve": fit["err_curve"]})
+    return (rows, extra) if details else rows
 
 
 def region_marks(probe: dict) -> list[tuple]:
