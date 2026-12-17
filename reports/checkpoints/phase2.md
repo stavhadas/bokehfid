@@ -1,6 +1,6 @@
 # Checkpoint 2
 
-**Status: in progress (Steps 1-3 done; Step 4 sweep implemented, ready to run on the cluster.)**
+**Status: in progress (Steps 1-4 done; sweep results in `reports/experiments/phase2_sweep.md`; all Step 5 decisions made; Step 5 not started.)**
 
 ## Step 1: probe design
 
@@ -184,3 +184,16 @@ only:
   all 4 cards.
 - Readings with the error minimum at the end of the trial range are flagged as unmeasurable
   and excluded from fits.
+- After the sweep (`reports/experiments/phase2_sweep.md`), for Step 5:
+  - **Thresholds:** try several confidence and texture-energy thresholds and compare their
+    effect on the curve and on how many readings remain, then choose.
+  - **Dead zone (D < 8):** fit all three options and compare: (a) only D >= 8; (b) through every
+    D; (c) P(blurred | D) and the size of the blur when blurred.
+  - **One response curve for all textures**, not one per card. The card spread stays as
+    leftover error.
+  - **Grid and constant maps are pooled as they are**, in one fit. The step of about 8% at
+    D = 40–50, which comes from the change of map type (constant maps give more blur at the
+    same D), is stated in the report as a known limit of the curve above D = 50.
+  - **Keep tiled denoising** for the curve, both corrections and the final evaluation. The
+    curve holds for tiled runs only, and the report says so. Untiled gives 1.3-1.5x more blur at
+    D = 30-65; this is reported as a side finding from the 12 tiling-check runs (no new runs).
