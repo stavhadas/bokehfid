@@ -55,5 +55,15 @@ def test_test_scenes_stay_locked(tmp_path, monkeypatch):
     assert browse.load_scene(scene, unlock_test=True)["name"] == "desk_with_lamp"
 
 
+def test_sample_grid_shows_random_scenes(tmp_path, monkeypatch):
+    for i in range(6):
+        fake_scene(tmp_path / f"train_{i:04d}", monkeypatch)
+    scenes = browse.list_scenes(tmp_path)
+    images, depths = browse.sample_grid_figures(scenes, seed=1, n=2)
+    titles = [[a.get_title() for a in f.axes if a.get_title()] for f in (images, depths)]
+    assert len(titles[0]) == 4 and titles[0] == titles[1]
+    plt.close("all")
+
+
 def test_the_real_test_folder_is_the_locked_one():
     assert browse.LOCKED_TEST_DIR.parts[-3:] == ("data", "scenes", "test")

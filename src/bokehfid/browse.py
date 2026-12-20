@@ -110,6 +110,39 @@ def scene_figure(scene: dict):
     return figure
 
 
+def sample_grid_figures(scene_dirs, seed: int = 0, n: int = 4, unlock_test: bool = False) -> tuple:
+    """Up to n x n random scenes: one figure with their AIFs and one with their depths.
+
+    Both show the same scenes in the same places. The depths share one colour scale.
+    """
+    dirs = list(scene_dirs)
+    picked = np.random.default_rng(seed).permutation(len(dirs))[:n * n]
+    scenes = [load_scene(dirs[i], unlock_test) for i in sorted(picked)]
+    colors = plt.get_cmap("viridis").with_extremes(bad="black")
+    figures = []
+    for title in ("all in focus", "depth (m)"):
+        figure, axes = plt.subplots(n, n, figsize=(3 * n, 3.2 * n), squeeze=False,
+                                    layout="constrained")
+        for panel in axes.flat:
+            panel.axis("off")
+        shown = None
+        for panel, scene in zip(axes.flat, scenes):
+            panel.set_title(scene["name"], fontsize=9)
+            if title == "all in focus":
+                panel.imshow(scene["aif"])
+            else:
+                shown = panel.imshow(np.ma.masked_invalid(scene["depth"]), cmap=colors,
+                                     norm=LogNorm(0.4, 25))
+        if shown is not None:
+            bar = figure.colorbar(shown, ax=axes, fraction=0.03)
+            ticks = [0.5, 1, 2, 4, 8, 16]
+            bar.set_ticks(ticks, labels=[f"{t:g}" for t in ticks])
+            bar.minorticks_off()
+        figure.suptitle(title)
+        figures.append(figure)
+    return tuple(figures)
+
+
 def save_sheet(scene_dir, out_path, unlock_test: bool = False) -> Path:
     """Save the scene's grid as a PNG."""
     figure = scene_figure(load_scene(scene_dir, unlock_test))

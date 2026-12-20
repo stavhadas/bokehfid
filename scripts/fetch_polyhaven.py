@@ -1,4 +1,4 @@
-"""Download the CC0 Poly Haven assets used by the calibration and test scenes.
+"""Download the CC0 Poly Haven assets used by the calibration, test and training scenes.
 
 Run where there is internet (on the cluster: the interactive shell, not a job):
     python scripts/fetch_polyhaven.py
@@ -18,6 +18,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(REPO_ROOT / "blender"), str(REPO_ROOT / "src")]
 
 import recipes  # noqa: E402
+import train_recipes  # noqa: E402
 
 API = "https://api.polyhaven.com"
 # Poly Haven's terms ask API clients to identify themselves.
@@ -26,7 +27,8 @@ RESOLUTION = "1k"
 # A background 40 degrees wide gets about 900 texels of an 8k HDRI, about one per image pixel.
 HDRI_RESOLUTION = "8k"
 # The calibration textures. A fixed list, so a scene is reproduced by its seed alone: changing it
-# changes the calibration scenes. The test scenes' assets come from blender/recipes.py.
+# changes the calibration scenes. The test scenes' assets come from blender/recipes.py,
+# the training scenes' from blender/asset_pools.json.
 TEXTURES = (
     "bark_brown_02",
     "brick_wall_001",
@@ -128,6 +130,11 @@ def main():
         ("test_textures", wanted["textures"], download_texture),
         ("models", wanted["models"], download_model),
         ("hdris", wanted["hdris"], download_hdri),
+        # Phase 4: "train_textures", "val_textures", and so on.
+        *((f"{split}_{kind}", sorted(pool[kind]), function)
+          for split, pool in train_recipes.load_pools().items()
+          for kind, function in (("textures", download_texture), ("models", download_model),
+                                 ("hdris", download_hdri))),
     )
     manifest, failed = {}, []
     for key, slugs, function in groups:

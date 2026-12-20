@@ -212,8 +212,11 @@ def check_textures():
         raise RuntimeError(f"missing textures: {missing}")
 
 
-def add_lights(scene, lights: list[dict]) -> list[dict]:
-    """Emissive spheres, each moved if needed until the camera can see its centre."""
+def add_lights(scene, lights: list[dict], skip_hidden: bool = False) -> list[dict]:
+    """Emissive spheres, each moved if needed until the camera can see its centre.
+
+    A light that stays hidden is an error, or is left out with ``skip_hidden`` (training scenes).
+    """
     material = bpy.data.materials.new("glow")
     tree = common.node_tree(material)
     emission = tree.nodes.new("ShaderNodeEmission")
@@ -247,6 +250,10 @@ def add_lights(scene, lights: list[dict]) -> list[dict]:
                 placed.append({"id": light["id"], **candidate, "moved_px": [du, dv]})
                 break
         else:
+            if skip_hidden:
+                print(f"light {light['id']} is hidden, left out")
+                bpy.data.objects.remove(sphere)
+                continue
             raise RuntimeError(f"light {light['id']} at {light['center_px']} is hidden")
         if (du, dv) != (0, 0):
             print(f"light {light['id']} was hidden, moved by ({du}, {dv}) px")
@@ -346,4 +353,5 @@ def main():
     print(f"DONE: {out_dir} ({sum(times.values()):.1f} s of rendering)")
 
 
-main()
+if __name__ == "__main__":
+    main()
