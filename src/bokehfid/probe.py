@@ -18,7 +18,6 @@ No torch here, so this module can be tested without the model.
 from pathlib import Path
 
 import csv
-import json
 
 import numpy as np
 
@@ -26,13 +25,14 @@ from bokehfid.maps import (
     POINT_LEVELS,
     PROBE_LEVELS,
     assign_levels,
+    check_not_test,  # noqa: F401 (scripts and tests import it from here)
     constant_map,
     grid_level_map,
+    load_scene,  # noqa: F401
     voronoi_level_map,
 )
-from bokehfid.io import load_image_float
 from bokehfid.measure import DEFAULT_D_GRID, measure_disc, measure_effective_blur_boxes
-from bokehfid.validation import LOCKED_TEST_DIR, WINDOW_PX
+from bokehfid.validation import WINDOW_PX
 
 GRID_N = 3
 # A constant map has no neighbouring levels whose blur could leak in, so its measuring boxes only
@@ -48,14 +48,6 @@ SHAPE = (1024, 1024)
 GRID_LEVELS = [level for level in PROBE_LEVELS if level <= 40]
 CONST_LEVELS = [level for level in PROBE_LEVELS if level > 40]
 UNMEASURED = "unmeasured: error minimum at the end of the trial range"
-
-
-def check_not_test(scene_dir) -> Path:
-    """The resolved scene folder; refuses the test scenes, which are locked until Phase 5."""
-    scene_dir = Path(scene_dir).resolve()
-    if scene_dir == LOCKED_TEST_DIR or LOCKED_TEST_DIR in scene_dir.parents:
-        raise ValueError(f"{scene_dir}: the test scenes are locked until Phase 5")
-    return scene_dir
 
 
 def probe_levels(n_regions: int, scene_seed: int, shuffle: int, levels=PROBE_LEVELS) -> np.ndarray:
@@ -219,14 +211,6 @@ def parse_run_spec(spec: str) -> tuple[str, str, float | None]:
 
 
 # --- running a probe -----------------------------------------------------------------------------
-
-def load_scene(scene_dir) -> tuple[Path, dict, np.ndarray]:
-    """(resolved folder, meta.json, AIF). The AIF is the 8-bit sRGB PNG, float in [0, 1]: the
-    image BokehNet gets. Refuses the locked test scenes."""
-    scene_dir = check_not_test(scene_dir)
-    meta = json.loads((scene_dir / "meta.json").read_text(encoding="utf-8"))
-    return scene_dir, meta, load_image_float(scene_dir / "aif.png")
-
 
 def execute(pipe, aif, probe_map, seed: int, steps: int = 28, tiled: bool = True):
     """Run BokehNet on one probe map: (output, info with "seconds" and "peak_memory_bytes")."""

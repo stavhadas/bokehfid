@@ -1,19 +1,26 @@
 """Defocus maps.
 
-Phase 2 (here now): probe maps, which give image regions blur levels we choose. Phase 3 adds the
-physical desired-blur maps (r_star) from scene depth, the naive conversion from r_star to D (with
-NAIVE_UNITS) and load_scene.
+Phase 2: probe maps, which give image regions blur levels we choose.
+Phase 3: physical maps, the blur a real lens would give (r_star, a diameter in px) from the scene's
+depth, and the naive conversion from r_star to D. ``load_scene`` loads a scene for
+runs and measurements (``browse.load_scene`` only serves the viewing notebook).
 
-Every map is a float32 HxW array in Genfocus units (0-100), the value before dividing by
+Every defocus map is a float32 HxW array in Genfocus units (0-100), the value before dividing by
 MAX_COC, ready for ``genfocus_wrapper.run_bokeh(defocus_map=...)``. Boxes are (x0, y0, x1, y1) in
 pixels, end exclusive, as in ``measure.measure_effective_blur``. Pixel (col, row) has its centre at
 (col + 0.5, row + 0.5), as in ``blender/layout.py``.
 """
 
+import json
 import math
+from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
+
+from bokehfid.io import load_depth, load_exr, load_image_float, srgb_to_linear
+from bokehfid.optics import Camera, coc_diameter_px
+from bokehfid.validation import LOCKED_TEST_DIR
 
 # What a map unit means to a user following the paper: BokehMe, the renderer behind Genfocus's
 # training data, uses the value as a disc radius in px, so the naive (uncorrected) request for a
@@ -28,6 +35,60 @@ POINT_LEVELS = [level for level in PROBE_LEVELS if level <= 40]
 # hypothesis), plus about 20 px because the map reaches BokehNet in 16 px latent tokens, so a
 # step in the map is soft. On a 3x3 grid at 1024 px this leaves inner patches of about 101 px.
 GRID_MARGIN_PX = 120
+
+
+def check_not_test(scene_dir) -> Path:
+    """The resolved scene folder; refuses the test scenes, which are locked until Phase 5."""
+    scene_dir = Path(scene_dir).resolve()
+    if scene_dir == LOCKED_TEST_DIR or LOCKED_TEST_DIR in scene_dir.parents:
+        raise ValueError(f"{scene_dir}: the test scenes are locked until Phase 5")
+    return scene_dir
+
+
+def load_scene(scene_dir, with_depth: bool = True) -> dict:
+    """A rendered scene. Refuses the locked test scenes.
+
+    Returns a dict:
+        dir: the resolved folder.
+        meta: its meta.json.
+        aif: the all-in-focus 8-bit sRGB PNG, float in [0, 1]. This is the image BokehNet gets.
+        aif_lin: ``aif`` in linear light, the sharp reference for measuring BokehNet's output
+            (as in Phase 2, so readings compare with the curve).
+        cam: the scene's Camera.
+        depth_planar: planar depth in metres, inf where there is no object. None with
+            ``with_depth=False``, for probe runs, where depth plays no role.
+        gt: function, config name -> Blender's render with that lens, linear float (EXR).
+    """
+    scene_dir = check_not_test(scene_dir)
+    meta = json.loads((scene_dir / "meta.json").read_text(encoding="utf-8"))
+    camera = meta["camera"]
+    aif = load_image_float(scene_dir / "aif.png")
+
+    def gt(config: str) -> np.ndarray:
+        return load_exr(scene_dir / f"gt_{config}.exr")
+
+    return {"dir": scene_dir, "meta": meta, "aif": aif, "aif_lin": srgb_to_linear(aif),
+            "cam": Camera(camera["f_mm"], camera["sensor_mm"], camera["width_px"],
+                          camera["height_px"]),
+            "depth_planar": load_depth(scene_dir) if with_depth else None, "gt": gt}
+
+
+def physical_r_star(depth_planar_m, focus_m: float, N: float, cam: Camera) -> np.ndarray:
+    """Desired blur diameter per pixel (px, float32): what a thin lens would give at that depth.
+
+    Background pixels (depth inf) get the blur of a point at infinity, which is finite:
+    K / focus_m, at most 26.3 px in our configs. They hold no object, so leave them out of any
+    metric (``np.isfinite(depth_planar_m)`` is the mask of real pixels).
+    """
+    return coc_diameter_px(depth_planar_m, focus_m, N, cam).astype(np.float32)
+
+
+def naive_defocus(r_star) -> np.ndarray:
+    """The uncorrected request: trust the map's units, D = r_star / 2 for a radius. In [0, 100]."""
+    if NAIVE_UNITS not in ("radius", "diameter"):
+        raise ValueError(f"NAIVE_UNITS must be radius or diameter, got {NAIVE_UNITS!r}")
+    D = np.asarray(r_star, dtype=np.float32) / (2 if NAIVE_UNITS == "radius" else 1)
+    return np.clip(D, 0, 100)
 
 
 def assign_levels(n_regions: int, rng: np.random.Generator, levels=PROBE_LEVELS,

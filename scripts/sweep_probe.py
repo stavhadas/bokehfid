@@ -57,7 +57,8 @@ def describe(run: dict) -> str:
 
 def do_run(pipe, run: dict, sweep_dir: Path, scene_root: Path, steps: int) -> dict:
     """Run, measure and save one run of the plan. Returns its info (timing, row counts)."""
-    scene_dir, meta, aif = load_scene(scene_root / run["scene"])
+    loaded = load_scene(scene_root / run["scene"], with_depth=False)
+    meta, aif = loaded["meta"], loaded["aif"]
     probe = build_probe(meta, run["map_type"], shuffle=run["shuffle"] or 0, level=run["level"])
     run_dir = sweep_dir / run["run_id"]
     run_dir.mkdir(parents=True, exist_ok=True)

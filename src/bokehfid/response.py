@@ -1,6 +1,6 @@
 """The response curve g: requested D (Genfocus units) -> measured blur diameter r (px).
 
-Filled in Phase 2 (fitting) and Phase 3 (inversion, used by Correction A).
+Fitting (Phase 2) and inversion (Phase 3, ``invert_response``, used by Correction A).
 
 Two fits of the same readings:
 - isotonic: the best non-decreasing step curve through the points (no shape assumed);
@@ -12,7 +12,8 @@ Below D ~ 8 BokehNet sometimes leaves a cell sharp (the dead zone, see
 reports/experiments/phase2_sweep.md). Three ways to handle it (`option`):
   a  fit only D >= DEAD_ZONE_D; the curve says nothing below it
   b  fit every D as it is; the sharp and blurred cells average out
-  c  a logistic P(blurred | D) plus a size curve fitted on blurred cells only
+  c  a logistic P(blurred | D) plus a size curve fitted on blurred cells only; r_sharp, the
+     mean reading at D = 0, is where its inverse starts (the option chosen in Phase 3)
 """
 from __future__ import annotations
 
@@ -23,6 +24,7 @@ from pathlib import Path
 import numpy as np
 
 DEAD_ZONE_D = 8.0       # below this, cells may be left sharp
+MAX_D = 100.0           # upstream clips the map here (MAX_COC)
 BLUR_FLOOR_PX = 3.5     # r above this counts as "blurred" (sharp cells read about 2-3 px)
 OPTIONS = ("a", "b", "c")
 SEED_GROUP = ["scene", "map_type", "shuffle", "level", "region"]
@@ -40,6 +42,7 @@ class ResponseCurve:
     option: str = "b"
     p_blur: tuple[float, float] | None = None   # (intercept, slope) of the logistic, option c
     meta: dict = field(default_factory=dict)
+    r_sharp: float | None = None   # mean reading at D = 0, the start of option c's inverse
 
     def predict(self, D):
         """Isotonic curve: linear between knots, flat outside them."""
@@ -125,7 +128,7 @@ def fit_response(D, r, weights=None, kind="all", option="b"):
         raise ValueError(f"option must be one of {OPTIONS}, got {option!r}")
     D, r = np.asarray(D, float), np.asarray(r, float)
     w = _weights(r, weights)
-    p_blur = None
+    p_blur = r_sharp = None
     if option == "a":
         keep = D >= DEAD_ZONE_D
     elif option == "b":
@@ -139,20 +142,44 @@ def fit_response(D, r, weights=None, kind="all", option="b"):
         lr = LogisticRegression(C=1e6).fit(D[:, None], blurred.astype(int), sample_weight=w)
         p_blur = (float(lr.intercept_[0]), float(lr.coef_[0, 0]))
         keep = blurred
+        if (D == 0).any():
+            r_sharp = float(np.average(r[D == 0], weights=w[D == 0]))
     iso_x, iso_y = _isotonic(D[keep], r[keep], w[keep])
     a, b, s, r2 = fit_parametric(D[keep], r[keep], w[keep])
     return ResponseCurve(iso_x, iso_y, a, b, s, r2, kind, option, p_blur,
-                         {"n_cells": int(keep.sum()), "n_in": int(D.size)})
+                         {"n_cells": int(keep.sum()), "n_in": int(D.size)}, r_sharp)
+
+
+def inverse_knots(curve: ResponseCurve):
+    """(r, D) points of the inverse curve, with r strictly increasing.
+
+    A flat step (several D with the same r) becomes one point at the middle of its D range, so
+    each r has one D. Option c is fitted on blurred cells only and has none at D = 0, so its
+    curve starts at (0, r_sharp): what BokehNet's output measures when no blur is asked for.
+    """
+    D, r = np.asarray(curve.iso_x, float), np.asarray(curve.iso_y, float)
+    if curve.option == "c" and D[0] > 0:
+        if curve.r_sharp is None:
+            raise ValueError("option c needs r_sharp (the reading at D = 0): fit the curve again")
+        if curve.r_sharp > r[0]:
+            raise ValueError(f"r_sharp {curve.r_sharp:g} is above the curve's first value {r[0]:g}")
+        D, r = np.r_[0.0, D], np.r_[curve.r_sharp, r]
+    # A new step starts wherever r really rises (equal up to rounding = same step).
+    starts = np.flatnonzero(np.r_[True, np.diff(r) > 1e-9])
+    ends = np.r_[starts[1:] - 1, len(r) - 1]
+    return r[starts], (D[starts] + D[ends]) / 2
 
 
 def invert_response(curve: ResponseCurve, r_star):
-    """Return the D to request so that BokehNet renders blur diameter r_star (px).
+    """The D to request so that BokehNet renders blur diameter r_star (px), elementwise.
 
-    Written in Phase 3, after the inversion decisions: what to do for r_star above the
-    curve's top (clip, or extrapolate the line), below its bottom and in the dead zone,
-    and whether to invert the isotonic or the parametric curve.
+    The choices are the students' (reports/checkpoints/phase3.md, Step 1): invert the isotonic
+    curve, linearly between its points, with flat steps merged at their middle D. Requests the
+    curve can't reach get the closest map value: D = 100 above its top, D = 0 below its bottom
+    (blur under BokehNet's own softness).
     """
-    raise NotImplementedError("invert_response is written in Phase 3")
+    r, D = inverse_knots(curve)
+    return np.interp(np.asarray(r_star, float), r, D, left=0.0, right=MAX_D)
 
 
 def filter_readings(df, conf_min=0.7, energy_min=0.0, tiled=True):

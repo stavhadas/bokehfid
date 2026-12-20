@@ -90,7 +90,8 @@ def csv_text(rows) -> str:
 
 def prepare(scene, map_type, level, shuffle, seed, out_root) -> dict:
     """Everything a run needs before the model: scene, probe map, AIF, output folder."""
-    scene_dir, meta, aif = load_scene(scene)
+    loaded = load_scene(scene, with_depth=False)
+    scene_dir, meta, aif = loaded["dir"], loaded["meta"], loaded["aif"]
     probe = build_probe(meta, map_type, shuffle=shuffle, level=level)
     name = f"{scene_dir.name}_{map_type}"
     name += f"_L{level:g}" if map_type == "const" else f"_sh{shuffle}"

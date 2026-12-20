@@ -1,10 +1,13 @@
+import time
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import pytest
 
 from bokehfid.response import (
     BLUR_FLOOR_PX, ResponseCurve, average_seeds, filter_readings, fit_parametric,
-    fit_response, invert_response,
+    fit_response, inverse_knots, invert_response,
 )
 
 
@@ -118,6 +121,62 @@ def test_filter_and_average_seeds():
     assert len(filter_readings(df, conf_min=0.0, tiled=None)) == 6
 
 
-def test_invert_not_written_yet():
-    with pytest.raises(NotImplementedError):
-        invert_response(_curve(), 10.0)
+# --- inversion (Phase 3) ---
+
+REAL_C = Path(__file__).resolve().parents[1] / "reports" / "response" / "response_texture_c.json"
+
+
+def test_invert_undoes_predict_on_a_strictly_increasing_curve():
+    c = _curve(iso_x=[0.0, 10.0, 40.0, 100.0], iso_y=[2.0, 20.0, 70.0, 165.0])
+    D = np.linspace(0, 100, 501)
+    np.testing.assert_allclose(invert_response(c, c.predict(D)), D, atol=1e-9)
+
+
+def test_flat_step_gives_its_middle_D():
+    c = _curve(iso_x=[0.0, 2.0, 4.0, 6.0, 10.0], iso_y=[2.0, 5.0, 5.0, 5.0, 15.0])
+    assert invert_response(c, 5.0) == pytest.approx(4.0)
+    r, D = inverse_knots(c)
+    assert np.all(np.diff(r) > 0) and np.all(np.diff(D) > 0)
+    # No jump around the step: requests just below and above it get almost the same D.
+    np.testing.assert_allclose(invert_response(c, [5 - 1e-6, 5 + 1e-6]), 4.0, atol=1e-5)
+
+
+def test_unreachable_requests_are_clipped():
+    c = _curve(iso_x=[0.0, 50.0, 100.0], iso_y=[2.2, 90.0, 165.0])
+    np.testing.assert_array_equal(invert_response(c, [0.0, 2.1, 165.1, 500.0, np.inf]),
+                                  [0, 0, 100, 100, 100])
+
+
+def test_option_c_inverse_starts_at_the_sharp_reading():
+    D, r = _dead_zone_data()
+    c = fit_response(D, r, option="c")
+    assert c.r_sharp == pytest.approx(2.0)
+    assert invert_response(c, 1.9) == 0.0
+    assert invert_response(c, 2.0) == pytest.approx(0.0)
+    assert invert_response(c, 8.0) == pytest.approx(4.0)   # the blurred cells follow r = 2D
+    c.r_sharp = None
+    with pytest.raises(ValueError, match="r_sharp"):
+        invert_response(c, 5.0)
+
+
+def test_invert_the_chosen_curve():
+    c = ResponseCurve.from_json(REAL_C)
+    r = np.linspace(c.r_sharp, c.iso_y[-1], 2000)
+    D = invert_response(c, r)
+    assert np.all(np.diff(D) > 0) and D[0] == 0 and D[-1] == pytest.approx(100)
+    reached = r >= c.iso_y[0]   # below it, predict() has no knots (no blurred cell at D = 0)
+    np.testing.assert_allclose(c.predict(D[reached]), r[reached], atol=1e-9)
+    assert invert_response(c, 20.0) == pytest.approx(11.2, abs=0.05)   # phase3.md's example
+
+
+def test_invert_is_elementwise_and_fast():
+    c = ResponseCurve.from_json(REAL_C)
+    r = np.random.default_rng(0).uniform(0, 200, (1024, 1024)).astype(np.float32)
+    times = []
+    for _ in range(3):
+        start = time.perf_counter()
+        D = invert_response(c, r)
+        times.append(time.perf_counter() - start)
+    assert D.shape == r.shape
+    assert D[3, 5] == invert_response(c, r[3, 5])
+    assert min(times) < 0.1

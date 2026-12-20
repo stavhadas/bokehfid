@@ -49,5 +49,6 @@
     "tiled": true,
     "dead_zone_D": 8.0,
     "blur_floor_px": 3.5
-  }
+  },
+  "r_sharp": 2.1607000000000003
 }
