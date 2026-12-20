@@ -432,8 +432,8 @@ def timeline():
              ("Phase 2", "point lights are\nnever blurred\n→ texture only", ORANGE),
              ("Phase 2", "response curve:\nabout 15% too\nlittle blur (tiled)", GREEN),
              ("Phase 3", "closed loop fails\nwith tiles\n→ go untiled", ORANGE),
-             ("Phases 3, 4", "untiled curve and\ntraining data", BLUE),
-             ("Phases 4, 5", "train B, then\nthe locked test", GREY)]
+             ("Phase 3", "without tiles: 1 px\noff. A fixes the\nbias", GREEN),
+             ("Phases 4, 5", "collect data,\ntrain B, then the\nlocked test", BLUE)]
     fig, ax = canvas(13, 2.5)
     for i, (phase, text, color) in enumerate(steps):
         x = 0.15 + i * 1.84

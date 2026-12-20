@@ -9,7 +9,7 @@ is still open.**
 | 2. Training scenes | code done, 6 trial scenes approved, all 120 rendered |
 | 3. Collect data | collect-a and collect-b (cameras 0 and 1, D up to 33) are running; collect-c (camera 2, D 33–100) comes after them |
 | 4. Network and loss | code done and tested on synthetic data |
-| 5. Overfit test | run with λ = 0 and 0.1: **not passed**, the network learned dots (see Results) |
+| 5. Overfit test | **not passed**, twice: first the network learned dots; with the new loss it learns too slowly (see Results) |
 | 6. Train, choose λ | pending; also needs the untiled curve from Phase 3 |
 | 7. Closed-loop validation | pending |
 
@@ -238,6 +238,7 @@ more scenes should help, and we go to 240. If it is flat, they won't.
 | Time per BokehNet run, with measuring | pending (estimate: about 72 s) |
 | What r − g(D) looks like | pending |
 | Overfit test (4 runs, λ = 0, 300 epochs) | not passed. Error of D at the patch centres: 8.76 → 0.19 (λ = 0) and 0.14 (λ = 0.1). In the rest of the valid area: 8.91 and 8.66, against 8.76 for A |
+| Overfit test again, with the new loss and patch rule (same 4 runs, λ = 0, 300 epochs, laptop CPU) | not passed. Plain error of D over the middle of the patches: 8.82 → 6.90 (D = 0–8: 3.96 → 1.71; D = 8–33: 9.14 → 7.23). Cause not known yet |
 | λ chosen | pending |
 | Validation error of D, A / B | pending |
 | Closed loop on validation, median error in px: none / A / B | pending |

@@ -45,7 +45,7 @@ def figure(planes, methods, path):
     axes[0, 0].set_ylabel("measured blur r (px)")
     axes[0, 0].legend(frameon=False)
     path.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(path, dpi=130)
+    fig.savefig(path, dpi=130, bbox_inches="tight")
     plt.close(fig)
 
 

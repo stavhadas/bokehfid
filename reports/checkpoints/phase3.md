@@ -1,6 +1,6 @@
 # Checkpoint 3
 
-**Status: Steps 1–3 done; untiled sweep, new curve and Step 4 ready to run. For Step 1, the answers were drafted by Claude at the students' request, and the
+**Status: Steps 1–4 done (2026-12-20). For Step 1, the answers were drafted by Claude at the students' request, and the
 students confirmed all four choices (see "Decisions" at the end).**
 
 ## Step 1: thinking through the inversion
@@ -217,7 +217,7 @@ Report, updated as we go: [phase3_closed_loop_once.md](../experiments/phase3_clo
   with A.
 - **Decided: switch to untiled** (see "Decisions").
 
-## Step 4: untiled sweep, new curve, closed loop on all calibration scenes (to run)
+## Step 4: untiled sweep, new curve, closed loop on all calibration scenes
 
 One job, `jobs/phase3_untiled.sh`, in three stages. It can be stopped and restarted.
 
@@ -236,6 +236,45 @@ One job, `jobs/phase3_untiled.sh`, in three stages. It can be stopped and restar
 - **What would make A a success,** fixed before the run: a smaller median error than untiled BokehNet
   without correction, and a bias closer to zero.
 - As in Step 3, this is a check on calibration scenes. The honest test is Phase 5.
+
+### Results
+
+**The curve** (`reports/response/response_texture_untiled_c.json`):
+
+![Untiled and tiled curves](../figures/phase3_untiled_curve.png)
+
+| D | 2 | 4 | 6 | 8 | 12 | 16 | 20 | 25 | 30 | 40 | 50 | 65 | 80 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| r (px) | 4.9 | 9.1 | 11.4 | 18.6 | 25.8 | 36.0 | 43.1 | 56.0 | 68.2 | 80.0 | 133.9 | 167.4 | 209.2 |
+
+- The dead zone is almost gone: a 50% chance of blur at D ≈ 1.2, against 4.3 tiled.
+- No reading at D = 100 passed the confidence rule (0 of 36), so the curve ends at D = 80.
+- The jump from 40 to 50 is mostly the change from grid to constant maps. Untiled constant maps on
+  bark and brick give about 2.45 px per unit at D = 30, 50 and 65.
+
+**The closed loop** (96 of 102 planes measured by every method, seed 0):
+
+![Full closed loop](../figures/phase3_closed_loop.png)
+
+| | Median error | Mean error | Bias |
+| --- | --- | --- | --- |
+| tiled, no correction | 2.61 px | 4.48 px | −3.24 px |
+| untiled, no correction | 0.9901 px | 1.49 px | +0.73 px |
+| untiled, Correction A | 0.9899 px | 1.22 px | −0.16 px |
+
+| r\* | Planes | Median error, none → A | Bias, none → A |
+| --- | --- | --- | --- |
+| under 2.2 px | 14 | 1.46 → 1.45 px | +1.26 → +1.25 px |
+| 2.2–13.2 px | 42 | 0.77 → 0.77 px | −0.26 → −0.21 px |
+| 13.2–30 px | 28 | 1.04 → 0.79 px | +0.63 → −0.51 px |
+| 30–56 px | 12 | 3.29 → 2.29 px | +3.82 → −0.78 px |
+
+- **Success rule:** the bias passes. The median passes only by 0.0002 px, so we call it a tie.
+- A is better on 55 of 96 planes. It helps at large blurs, and changes little below 13 px.
+- **Front or behind:** no clear difference without tiles, at similar blur sizes.
+- **Point lights:** 11 of 38 measurable without correction, 9 with A, and still 12–18 px off.
+
+**Open:** what A should do above the curve's top (209 px). Today it jumps from D = 80 to D = 100.
 
 ## Decisions we made
 
