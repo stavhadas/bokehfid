@@ -6,10 +6,10 @@ is still open.**
 | Step | Status |
 | --- | --- |
 | 1. Learning setup | done: drafted by Claude, confirmed by the students |
-| 2. Training scenes | code done, 6 trial scenes approved, full render of 120 started |
-| 3. Collect data | code done; first scene (2 runs) collected on the real BokehNet, to be interpreted |
+| 2. Training scenes | code done, 6 trial scenes approved, all 120 rendered |
+| 3. Collect data | collect-a and collect-b (cameras 0 and 1, D up to 33) are running; collect-c (camera 2, D 33–100) comes after them |
 | 4. Network and loss | code done and tested on synthetic data |
-| 5. Overfit test | pending; needs 2 collected scenes |
+| 5. Overfit test | run with λ = 0 and 0.1: **not passed**, the network learned dots (see Results) |
 | 6. Train, choose λ | pending; also needs the untiled curve from Phase 3 |
 | 7. Closed-loop validation | pending |
 
@@ -78,18 +78,51 @@ Run:
 
 ## Step 3: collecting (request, result) pairs
 
-For each training scene and 2 random cameras: build the map D from the depth, run BokehNet
-(untiled), and measure the blur r on 64 px patches every 32 px (a 31 × 31 grid). That is 240 runs.
-The focus is always on a surface in the picture, and the largest D of each map is between 10 and 33.
+For each training scene and 3 random cameras: build the map D from the depth, run BokehNet
+(untiled), and measure the blur r on 64 px patches every 32 px (a 31 × 31 grid). That is 360 runs.
+The focus is always on a surface in the picture. The cameras differ in the largest D of their map:
 
-**A patch is valid** (counts in the loss) if its confidence is at least 0.7, its best fit is not at the
-end of the trial blurs (140 px), and D varies inside it by at most 5% of its mean, or 0.25 if that is
-larger. The network needs a value of r everywhere, so an unreadable patch gets the nearest readable
-value. It never counts in the loss itself.
+| Job | Cameras | Largest D | Runs |
+| --- | --- | --- | --- |
+| collect-a, collect-b (running) | 0 and 1 | 10 to 33 | 240 |
+| collect-c (next) | 2 | 33 to 100 | 120 |
+
+**A patch is valid** (counts in the loss) if all of these hold:
+
+- its confidence is at least 0.7, and its best fit is not at the end of the trial blurs (340 px);
+- D varies inside it by at most 5% of its mean, or 0.25 if that is larger;
+- **the disc rule:** over the patch plus half a blur width around it, signed D ranges over at most 10%
+  of the patch's D, or 1 unit if that is larger. The blur width is taken as 2.9 px per unit of D, the
+  high end of what untiled BokehNet drew on our first 2 scenes. Check this number against the untiled
+  curve.
+
+The network needs a value of r everywhere, so an unreadable patch gets the nearest readable value. It
+never counts in the loss itself.
+
+**Why the disc rule?** A wide blur near a depth edge mixes two depths, and then no single disc is the
+right answer. We checked this on 2 scene layouts with 5 cameras, blurred by a known amount (2.4 px per
+unit of D). Error of r in valid patches:
+
+| D | without the disc rule: typical / worst tenth | with it: typical / worst tenth |
+| --- | --- | --- |
+| 8–33 | 0.5–3.8 px (126 px for one camera) / 3.5–206 px | 0.3–0.7 px / 0.9–2.5 px |
+| 60–80 | 4–21 px / 16–85 px | about 6 px (4% of the blur) / 10 px |
+
+Between 33 and 60 these cameras left only one valid patch. An earlier check with one more camera (up to
+D = 50) gave 0.6 px typical there, against 11 px near edges.
+
+The price is fewer patches, and fewer from small or tilted objects. On the 4 runs collected so far,
+valid patches fell from 2,475 to 1,623. On `train_0000_0`, the ring of too large readings around the dark
+cube is gone. A few outliers can remain.
+
+**How many patches does camera 2 give?** Simulated on 2 scenes with 25 cameras each, before the
+confidence rule: on average about 65 per run at D = 33–60 and 48 at D = 60–100. In about a quarter of the
+runs there are none above 33. After the confidence rule there will be fewer.
 
 **Two checks behind these choices** (laptop, before any BokehNet run):
 
-- *How far can a 64 px patch measure?* Textures blurred by a known amount, plus noise. No reading with
+- *How far can a 64 px patch measure?* Textures blurred by a known amount, plus noise. (A later check
+  on 2 cards at 100, 160 and 230 px: median error below 1%, with 11–98% of the patches passing.) No reading with
   confidence ≥ 0.7 was off by more than 10%, up to 100 px. What drops is how many patches pass. This
   is an easy case: one blur level over the whole image.
 
@@ -107,13 +140,19 @@ value. It never counts in the loss itself.
   | 50 | 23% | 58% | 19% |
   | 100 | 13% | 41% | 47% |
 
-Run, as GPU jobs:
+**Order of the jobs:**
 
-1. `bash jobs/collect_phase4.sh --count 1`
-2. `python scripts/reports/phase4_one_scene_figure.py train_0000_0`, and look at the last panel,
-   r − g(D): structure, or only noise?
-3. `bash jobs/collect_phase4.sh`. About 5 GPU-hours, estimated from 57 s per untiled run (Phase 3) and
-   15 s of measuring on the laptop.
+1. Let collect-a and collect-b finish with the code they started with. **No `git pull` in `~/bokehfid`
+   until then**, and no new job, because a new job pulls too. Their files would record the wrong
+   commit. If one is killed, restart it before pulling.
+2. Pull, then `bash jobs/collect_phase4.sh --remeasure`. It measures the saved images of `data/collect/`
+   again, with trial blurs up to 340 px, and writes to `data/collect_wide/`. BokehNet doesn't run. All runs must
+   be measured alike, because confidence depends on the trial blurs. Under an hour.
+3. `bash jobs/collect_phase4.sh --cameras 2 --count 1`, then
+   `python scripts/reports/phase4_one_scene_figure.py train_0000_2`, and look at it.
+4. `bash jobs/collect_phase4.sh --cameras 2`. About 2 GPU-hours, at about 58 s per run.
+
+In the last panel of the figure, r − g(D): is there structure, or only noise?
 
 **What we see in the one-scene figure:** pending (students).
 
@@ -127,12 +166,14 @@ The network gives `D̂ = g⁻¹(r) + scale · U-Net(r, image)`, clamped to 0–1
 stays frozen. The U-Net has about 1.9M parameters, and `scale` is learned, starting at 0.1, so training
 starts close to A.
 
-The loss is the mean |D̂ − D| over the valid patches, plus λ times the mean jump between neighbouring
-pixels of D̂ (total variation), which keeps the map smooth.
+The loss is the mean of |D̂ − D| · 8 / max(D, 8) over the valid patches, plus λ times the mean jump
+between neighbouring pixels of D̂ (total variation), which keeps the map smooth. Up to D = 8 that is the
+plain error. Above it, the same percentage costs the same at every D. Each valid patch counts with its
+middle 8 × 8 map pixels, so neighbouring patches touch.
 
 Training: AdamW, learning rate 1e-3 falling to 0 (cosine), batch 8, 100 epochs, random flips. After each
-epoch we log the validation error of D for B and for A on the same patches, and keep the network with
-the lowest error for B.
+epoch we log the validation error of D for B and for A on the same patches: weighted as in the loss,
+and plain for D = 0–8, 8–33, 33–60 and 60–100. We keep the network with B's lowest weighted error.
 
 **Laptop check** on 4 made-up runs (128 px crops, λ = 0): the error of D falls from 2.4 to 0.1 in 150
 steps, so the network can learn. The real overfit test is Step 5.
@@ -141,7 +182,7 @@ steps, so the network can learn. The real overfit test is Step 5.
 
 Run, as GPU jobs:
 
-1. Overfit test, once 2 scenes (4 runs) are collected with `bash jobs/collect_phase4.sh --count 2`:
+1. Overfit test, on any 4 re-measured runs:
    `python scripts/train_correction.py --overfit-n 4 --epochs 300 --lam-tv 0 --curve reports/response/response_texture_c.json`.
    It only checks the code, so the tiled curve is fine here. The error of D must get close to 0.
 2. The same with `--lam-tv 0.1`, to see the map get smoother.
@@ -150,9 +191,13 @@ Run, as GPU jobs:
 
 **Fixed before seeing any results:**
 
-- λ is chosen from 0, 0.01 and 0.1, by the error of D̂ on the validation scenes only. The total loss
+- λ is chosen from 0, 0.01 and 0.1, by the weighted error of D̂ on the validation scenes only. The total loss
   contains λ, so it can't be compared between runs.
-- B is compared with A on the same valid patches.
+- B is compared with A on the same valid patches, separately for each range of D. B helps in a range
+  only if its error there is below A's. If it does not beat A above 33, we say so and use A there.
+- If the error above 33 still falls clearly from 50% to 100% of the training scenes, we propose one
+  more large-D camera per scene.
+- The overfit test passes only if the error is close to 0 over the whole middle of the patches.
 - The test scenes stay locked until Phase 5.
 
 **Is the dataset large enough?** Claude's suggestion: train on 25%, 50% and 100% of the training
@@ -166,7 +211,13 @@ more scenes should help, and we go to 240. If it is flat, they won't.
   validation should ask the same question. The price is a probably higher validation error.
 - 2026-12-20: **largest D = 33**, with 64 px patches. 33 is what Correction A asks for at 56 px, the
   largest blur in our calibration scenes. For larger requests we use Correction A, because B never saw
-  them.
+  them. ***Reversed the same day,*** see the next three points.
+- 2026-12-20: **B covers D = 0 to 100.** Nobody has tested A above 33, so we don't rely on it there. One
+  more camera per scene (120 runs) has its largest D between 33 and 100. The 240 runs up to 33 stay.
+  A is used only beyond the largest blur B was trained on.
+- 2026-12-20: **relative loss above D = 8.** With the plain error, 10% off would cost 10 at D = 100 and 1
+  at D = 10, and large D would rule training. The price: large D is fitted less exactly in absolute units.
+- 2026-12-20: **the disc rule** for valid patches, for all runs. It costs about a third of the patches.
 - 2026-12-20: **D may vary by 5% inside a valid patch** (at least 0.25). Confidence ≥ 0.7 and no texture
   limit, as in Phase 2.
 - 2026-12-20: **save the focus side** (in front or behind) with the data, but don't give it to the
@@ -176,7 +227,7 @@ more scenes should help, and we go to 240. If it is flat, they won't.
   starting from A helped.
 - 2026-12-20: **network of 1–2M parameters.** A larger one memorizes about 100 training scenes more
   easily.
-- Collection is **untiled**, following the Phase 3 decision. The tutorial page still says tiled.
+- Collection is **untiled**, following the Phase 3 decision.
 
 ## Results
 
@@ -186,7 +237,7 @@ more scenes should help, and we go to 240. If it is flat, they won't.
 | Valid patches, train / validation | pending |
 | Time per BokehNet run, with measuring | pending (estimate: about 72 s) |
 | What r − g(D) looks like | pending |
-| Overfit test: passed? final loss | pending |
+| Overfit test (4 runs, λ = 0, 300 epochs) | not passed. Error of D at the patch centres: 8.76 → 0.19 (λ = 0) and 0.14 (λ = 0.1). In the rest of the valid area: 8.91 and 8.66, against 8.76 for A |
 | λ chosen | pending |
 | Validation error of D, A / B | pending |
 | Closed loop on validation, median error in px: none / A / B | pending |
@@ -194,21 +245,32 @@ more scenes should help, and we go to 240. If it is flat, they won't.
 ## Figures
 
 - One collected scene: `runs/phase4/one_scene/` (pending)
-- Overfit test: `reports/figures/phase4_overfit.png` (pending)
+- Overfit test, error at the patch centres only: ![overfit test](../figures/phase4_overfit.png)
+- The dots, λ = 0.1 (bottom row: a close-up): ![dots](../figures/phase4_overfit_dots.png)
 - Training curves and validation samples (pending)
 
 ## What surprised us
 
-- **D = 100 is not useful here**, although the response curve reaches it: our scenes never ask for more
-  than about D = 33, and runs spent above that teach B nothing we need.
+- **Our scenes need less D than we thought.** On the first 2 scenes, untiled BokehNet drew about 2.2–2.9
+  px per unit of D. So 56 px, the largest blur our lenses need, is only about D = 20–25, not 33. Large D
+  matters for stronger lenses than ours.
+- **Some of what looked like BokehNet's error was the ruler's.** Near depth edges a wide blur mixes
+  two depths (see the disc rule).
 - **Measuring could have cost more time than BokehNet.** Fitting 961 patches one by one took minutes per
   image on the laptop. Computing them together gives the same readings in 15 s.
 
+- **The overfit test looked perfect while the map was wrong.** The loss counts only the 2 × 2 pixels at
+  each valid patch centre, 4% of the map. The network corrected those pixels and left the rest as A had
+  it. λ = 0.1 did not prevent it. The validation error uses the same pixels, so it would have hidden
+  this too.
+
 ## Open questions for Claude
 
+- Which stronger virtual lenses should Step 7 use, to test none, A and B at large D? Claude proposes
+  them before Step 7. Our final test scenes need at most 56 px, so without such a lens the final
+  evaluation would not show what B does above D ≈ 25.
 - Do planes in front of and behind the focus blur differently? Phase 3 Step 4 will show it. If so, the
   saved focus side can become an input of the network.
-- The tutorial's Phase 4 page still says tiled collection and 9 GPU-hours. Update it at Checkpoint 3.
 
 ## Choices made by Claude, open to change until the full set is rendered
 

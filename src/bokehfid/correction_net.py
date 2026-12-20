@@ -14,6 +14,7 @@ from torch import nn
 from bokehfid.response import MAX_D, ResponseCurve, inverse_knots
 
 R_SCALE = 100.0  # px. Brings r to about the range of the image, [0, 1]
+D_REF = 8.0  # Genfocus units. Above it the loss counts relative errors (students' decision)
 
 
 def _block(in_ch: int, out_ch: int) -> nn.Sequential:
@@ -84,16 +85,25 @@ class CorrectionNet(nn.Module):
         return raw + (raw.clamp(0, MAX_D) - raw).detach()
 
 
+def weighted_error(D_hat, D_target):
+    """Absolute error of D times ``D_REF / max(D, D_REF)``, per pixel.
+
+    Up to D = 8 this is the plain error. Above it, the same percentage costs the same at every D.
+    Otherwise 10% off would cost 10 at D = 100 but 1 at D = 10, and large D would rule training.
+    """
+    return (D_hat - D_target).abs() * D_REF / D_target.clamp(min=D_REF)
+
+
 def correction_loss(D_hat, D_target, mask, lam_tv: float):
     """Returns (total, l1, tv), with ``total = l1 + lam_tv * tv``.
 
-    l1: mean absolute error over the pixels where ``mask`` is True, in Genfocus units. Elsewhere
-        we don't know which D gives the measured blur.
+    l1: mean :func:`weighted_error` over the pixels where ``mask`` is True. Elsewhere we don't
+        know which D gives the measured blur.
     tv: mean jump between neighbouring pixels, across plus down, over the whole map. It keeps the
         map smooth and is the only term that acts where the mask is False.
     """
     mask = mask.to(D_hat.dtype)
-    l1 = ((D_hat - D_target).abs() * mask).sum() / mask.sum().clamp(min=1)
+    l1 = (weighted_error(D_hat, D_target) * mask).sum() / mask.sum().clamp(min=1)
     tv = (D_hat.diff(dim=-1).abs().mean() + D_hat.diff(dim=-2).abs().mean())
     return l1 + lam_tv * tv, l1, tv
 

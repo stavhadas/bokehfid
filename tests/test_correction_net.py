@@ -9,9 +9,10 @@ import pytest
 torch = pytest.importorskip("torch")
 
 from bokehfid.correction import correct_A  # noqa: E402
-from bokehfid.correction_data import CorrectionDataset  # noqa: E402
+from bokehfid.correction_data import CorrectionDataset, grid_to_map  # noqa: E402
 from bokehfid.correction_net import (  # noqa: E402
     CorrectionNet, UNetSmall, correction_loss, count_parameters, load_checkpoint, save_checkpoint,
+    weighted_error,
 )
 from bokehfid.response import ResponseCurve  # noqa: E402
 
@@ -75,6 +76,11 @@ def test_loss():
     assert correction_loss(guess, target, mask & False, 0.0)[0].item() == 0  # no valid patch
 
 
+def test_loss_counts_percentages_above_8():
+    target = torch.tensor([2.0, 8.0, 10.0, 50.0, 100.0])
+    assert weighted_error(1.1 * target, target).tolist() == pytest.approx([0.2, 0.8, 0.8, 0.8, 0.8])
+
+
 def test_checkpoint_round_trip(tmp_path):
     r, aif = inputs()
     model = CorrectionNet(CURVE, base=4, depth=3).eval()
@@ -98,9 +104,10 @@ def data(tmp_path_factory):
         aif = np.full((3, 256, 256), 0.3, np.float32)
         aif[1 if green else 0] = 0.8
         one = np.ones((31, 31), np.float32)
+        # A constant signed map: here every patch counts, whatever its neighbours ask for.
         np.savez(folder / f"{name}.npz", aif_256=aif, r_grid=r, conf_grid=one, tex_grid=one,
-                 D_256=np.kron(D, np.ones((9, 9), np.float32))[12:268, 12:268], D_mean_grid=D,
-                 D_std_grid=0 * one)
+                 D_256=grid_to_map(D), D_signed_256=np.zeros((256, 256), np.float32),
+                 D_mean_grid=D, D_std_grid=0 * one)
         (folder / f"{name}.json").write_text(json.dumps({
             "split": split, "image_px": 1024, "patch": 64, "stride": 32, "r_limit": 140.0}))
     return folder
@@ -141,15 +148,18 @@ def test_training_beats_A_when_the_image_matters(script, data, tmp_path):
                  str(tmp_path), "--name", "run", "--epochs", "25", "--batch", "4", "--base", "8",
                  "--depth", "3", "--lr", "0.01", "--lam-tv", "0"])
     log = rows(tmp_path / "run" / "log.csv")
-    best = min(log, key=lambda row: row["mae_B"])
+    best = min(log, key=lambda row: row["err_B"])
     assert len({row["mae_A"] for row in log}) == 1  # A does not change
-    assert best["mae_B"] < 0.6 * best["mae_A"]
+    assert best["mae_B"] < 0.6 * best["mae_A"] and best["err_B"] < 0.6 * best["err_A"]
+    assert best["mae_B_8_33"] == pytest.approx(best["mae_B"], rel=1e-4)  # all D are in 8-33
+    assert np.isnan(best["mae_B_60_100"])
     run = json.loads((tmp_path / "run" / "run.json").read_text())
     assert run["best"]["epoch"] == best["epoch"] and run["val_runs"] == 4
 
     # The saved network is the best one, and reproduces its logged error.
     model, info = load_checkpoint(tmp_path / "run" / "best.pt")
     assert info["epoch"] == best["epoch"]
+    assert info["r_max"] == pytest.approx(CorrectionDataset(data, "train").r_max)
     loader = torch.utils.data.DataLoader(CorrectionDataset(data, "val"), batch_size=4)
     assert script.evaluate(model, loader, 0.0, "cpu")["mae_B"] == pytest.approx(best["mae_B"],
                                                                               rel=1e-3)

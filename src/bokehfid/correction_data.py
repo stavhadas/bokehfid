@@ -21,14 +21,17 @@ from pathlib import Path
 import numpy as np
 
 from bokehfid.closed_loop import CONF_MIN
-from bokehfid.measure import DEFAULT_D_GRID
+from bokehfid.probe import UNTILED_CONST_D_GRID
 
 PATCH, STRIDE, MAP_SIZE = 64, 32, 256
-# The largest D of each training map is drawn from this range. 33 is what Correction A asks for at
-# 56 px, the largest blur in our calibration scenes (students' decision, phase4.md).
+# The largest D of each training map is drawn from a range that depends on the camera's number.
+# Cameras 0 and 1 cover the blurs our scenes ask for. Camera 2 covers the rest of what BokehNet
+# accepts (students' decision, phase4.md).
 MAX_D_RANGE = (10.0, 33.0)
-# About twice the blur expected at D = 33. A best fit at the last value means "this or more".
-TRIAL_BLURS = DEFAULT_D_GRID[DEFAULT_D_GRID <= 140]
+CAMERA_D_RANGES = {0: MAX_D_RANGE, 1: MAX_D_RANGE, 2: (33.0, 100.0)}
+# Up to 340 px, because untiled BokehNet draws 2.2-2.9 px per unit of D. A best fit at the last
+# value means "this or more".
+TRIAL_BLURS = UNTILED_CONST_D_GRID
 
 
 @dataclass(frozen=True)
@@ -39,6 +42,10 @@ class Thresholds:
     texture_min: float = 0.0  # none, as in Phase 2: the confidence rule drops weak texture
     D_std_rel: float = 0.05  # D may vary by this share of its mean inside a patch...
     D_std_min: float = 0.25  # ...or by this much, whichever is larger
+    # The disc rule: around the patch, as far as its blur reaches, signed D may range over...
+    disc_range_rel: float = 0.10  # ...this share of the patch's D
+    disc_range_min: float = 1.0  # ...or this much, whichever is larger
+    px_per_D: float = 2.9  # blur width assumed for the reach: the high end of untiled BokehNet
 
 
 # --- cameras -----------------------------------------------------------------------------------
@@ -141,6 +148,31 @@ def area_average(img, out: int = MAP_SIZE) -> np.ndarray:
 
 # --- which patches count -----------------------------------------------------------------------
 
+def disc_range(D_signed, D_mean, px_per_D: float = Thresholds.px_per_D, full: int = 1024,
+               patch: int = PATCH, stride: int = STRIDE) -> np.ndarray:
+    """Range (largest - smallest) of signed D over everything that each patch's blur mixes.
+
+    A pixel blurred by a disc of diameter d takes light from d/2 around it. So the area is the
+    patch plus half the expected blur, ``px_per_D * D_mean / 2``, on each side. If it holds two
+    depths, the ruler's question "which one disc blur is this?" has no right answer.
+
+    ``D_signed`` is square and may be smaller than the ``full``-size image, like D_signed_256.
+    """
+    D_signed, D_mean = np.asarray(D_signed), np.asarray(D_mean)
+    small = D_signed.shape[0] / full
+    result = np.empty(D_mean.shape)
+    for row, column in np.ndindex(D_mean.shape):
+        reach = px_per_D * D_mean[row, column] / 2
+        window = []
+        for start in (row * stride, column * stride):
+            first = int(np.floor((start - reach) * small))
+            last = int(np.ceil((start + patch + reach) * small))
+            window.append(slice(max(first, 0), last))
+        area = D_signed[tuple(window)]
+        result[row, column] = area.max() - area.min()
+    return result
+
+
 def readable(r, conf, tex, thresholds: Thresholds = Thresholds(),
              r_limit: float = TRIAL_BLURS[-1]) -> np.ndarray:
     """Patches whose blur could be measured."""
@@ -148,11 +180,17 @@ def readable(r, conf, tex, thresholds: Thresholds = Thresholds(),
             & (np.asarray(r) < r_limit))
 
 
-def valid_mask(r, conf, tex, D_mean, D_std, thresholds: Thresholds = Thresholds(),
+def valid_mask(r, conf, tex, D_mean, D_std, D_range, thresholds: Thresholds = Thresholds(),
                r_limit: float = TRIAL_BLURS[-1]) -> np.ndarray:
-    """Patches that count in the loss: readable, and asked for (nearly) one D."""
-    allowed = np.maximum(thresholds.D_std_min, thresholds.D_std_rel * np.asarray(D_mean))
-    return readable(r, conf, tex, thresholds, r_limit) & (np.asarray(D_std) <= allowed)
+    """Patches that count in the loss: readable, and (nearly) one D in the patch and its blur.
+
+    ``D_range`` comes from :func:`disc_range`.
+    """
+    D_mean = np.asarray(D_mean)
+    inside = np.maximum(thresholds.D_std_min, thresholds.D_std_rel * D_mean)
+    around = np.maximum(thresholds.disc_range_min, thresholds.disc_range_rel * D_mean)
+    return (readable(r, conf, tex, thresholds, r_limit) & (np.asarray(D_std) <= inside)
+            & (np.asarray(D_range) <= around))
 
 
 def fill_unreadable(r, ok) -> np.ndarray:
@@ -168,18 +206,20 @@ def fill_unreadable(r, ok) -> np.ndarray:
     return np.asarray(r)[tuple(nearest)]
 
 
-def center_mask(valid, full: int = 1024, patch: int = PATCH, stride: int = STRIDE,
-                out: int = MAP_SIZE) -> np.ndarray:
-    """``out x out`` bools: the 2x2 pixels around the centre of every valid patch.
+def patch_mask(valid, full: int = 1024, patch: int = PATCH, stride: int = STRIDE,
+               out: int = MAP_SIZE) -> np.ndarray:
+    """``out x out`` bools: the middle of every valid patch, one stride wide (8x8 pixels).
 
-    With our sizes a centre falls exactly between pixels, so the 2x2 block is centred on it.
+    The middles of neighbouring patches touch, so the loss sees whole areas. With only the 2x2
+    centre pixels, the network learned to correct dots and left the rest of the map alone.
     """
     valid = np.asarray(valid)
     mask = np.zeros((out, out), dtype=bool)
     rows = np.round(_centers(valid.shape[0], full, patch, stride, out)).astype(int)
     columns = np.round(_centers(valid.shape[1], full, patch, stride, out)).astype(int)
+    half = round(stride * out / full / 2)
     for i, j in zip(*np.nonzero(valid)):
-        mask[rows[i] - 1:rows[i] + 1, columns[j] - 1:columns[j] + 1] = True
+        mask[rows[i] - half:rows[i] + half, columns[j] - half:columns[j] + half] = True
     return mask
 
 
@@ -196,26 +236,30 @@ def load_sample(folder, name: str) -> dict:
 def sample_masks(sample: dict, thresholds: Thresholds = Thresholds()) -> tuple:
     """(readable, valid) grids of a collected run."""
     r, conf, tex = sample["r_grid"], sample["conf_grid"], sample["tex_grid"]
-    limit = sample["meta"]["r_limit"]
+    full, patch, stride, limit = (sample["meta"][key] for key in
+                                  ("image_px", "patch", "stride", "r_limit"))
+    around = disc_range(sample["D_signed_256"], sample["D_mean_grid"], thresholds.px_per_D, full,
+                        patch, stride)
     return (readable(r, conf, tex, thresholds, limit),
-            valid_mask(r, conf, tex, sample["D_mean_grid"], sample["D_std_grid"], thresholds,
-                       limit))
+            valid_mask(r, conf, tex, sample["D_mean_grid"], sample["D_std_grid"], around,
+                       thresholds, limit))
 
 
 class CorrectionDataset:
     """The collected runs of one side of the split, for a torch DataLoader.
 
     Item i is (r_256, aif_256, D_256, mask_256): float32 tensors of shapes (1, 256, 256),
-    (3, 256, 256) and (1, 256, 256), and a bool tensor (1, 256, 256) that is True at the centres
+    (3, 256, 256) and (1, 256, 256), and a bool tensor (1, 256, 256) that is True in the middle
     of valid patches. r is in px, D in Genfocus units, the image is sRGB in [0, 1].
 
-    Runs without a valid patch are left out (their names are in ``skipped``).
+    Runs without a valid patch are left out (their names are in ``skipped``). ``r_max`` is the
+    largest blur in a valid patch: beyond it, a network trained on these runs knows nothing.
     """
 
     def __init__(self, folder, split: str, thresholds: Thresholds = Thresholds()):
         if split not in ("train", "val"):
             raise ValueError(f"split must be train or val, got {split!r}")
-        self.names, self.skipped, self.items, self.n_valid = [], [], [], 0
+        self.names, self.skipped, self.items, self.n_valid, self.r_max = [], [], [], 0, 0.0
         # The JSON is written last, so a run that has one is complete.
         for path in sorted(Path(folder).glob("train_*.json")):
             if json.loads(path.read_text(encoding="utf-8"))["split"] != split:
@@ -229,8 +273,9 @@ class CorrectionDataset:
             r = grid_to_map(fill_unreadable(sample["r_grid"], ok), *geometry)
             self.names.append(path.stem)
             self.n_valid += int(valid.sum())
+            self.r_max = max(self.r_max, float(sample["r_grid"][valid].max()))
             self.items.append((r[None], sample["aif_256"], sample["D_256"][None],
-                               center_mask(valid, *geometry)[None]))
+                               patch_mask(valid, *geometry)[None]))
 
     def __len__(self):
         return len(self.items)

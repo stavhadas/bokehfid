@@ -29,6 +29,15 @@ def test_random_cameras():
     assert cd.random_camera(depth, np.random.default_rng(3)) == cameras[3]
 
 
+def test_the_large_D_camera():
+    low, high = cd.CAMERA_D_RANGES[2]
+    cameras = [cd.random_camera(depth_map(64), np.random.default_rng(i), (low, high))
+               for i in range(200)]
+    largest = [c["max_D"] for c in cameras]
+    assert 33 <= min(largest) < 37 and 96 < max(largest) <= 100
+    assert cd.CAMERA_D_RANGES[0] == cd.CAMERA_D_RANGES[1] == (10, 33)  # collect-a and collect-b
+
+
 def test_scenes_that_no_camera_can_blur():
     for depth in (np.full((8, 8), np.inf), np.full((8, 8), 2.0)):
         with pytest.raises(ValueError):
@@ -93,15 +102,41 @@ def test_area_average():
 
 def test_valid_mask_rules():
     #                  good  unsure  end of range  mixed D  small D  sloping
-    r = np.array([     20.0, 20.0,   140.0,        20.0,    5.0,     40.0])
+    r = np.array([     20.0, 20.0,   340.0,        20.0,    5.0,     40.0])
     conf = np.array([  0.9,  0.69,   0.9,          0.9,     0.9,     0.7])
     D_mean = np.array([12.0, 12.0,   33.0,         12.0,    2.0,     24.0])
     D_std = np.array([ 0.0,  0.0,    0.0,          0.7,     0.24,    1.1])
     tex = np.zeros(6)
     assert list(cd.readable(r, conf, tex)) == [True, False, False, True, True, True]
-    assert list(cd.valid_mask(r, conf, tex, D_mean, D_std)) == [
+    one_depth = np.zeros(6)
+    assert list(cd.valid_mask(r, conf, tex, D_mean, D_std, one_depth)) == [
         True, False, False, False, True, True]
-    assert not cd.valid_mask(r, conf, tex, D_mean, D_std, cd.Thresholds(texture_min=1e-4)).any()
+    assert not cd.valid_mask(r, conf, tex, D_mean, D_std, one_depth,
+                             cd.Thresholds(texture_min=1e-4)).any()
+    # Another depth within the blur's reach: up to 10% of D is allowed, and always 1 unit.
+    around = np.array([1.1, 0, 0, 0, 0.9, 2.5])
+    assert list(cd.valid_mask(r, conf, tex, D_mean, D_std, around)) == [
+        True, False, False, False, True, False]
+
+
+def test_disc_range_grows_with_the_blur():
+    """A patch next to a depth edge is fine until its blur reaches over the edge."""
+    for level, distance in ((20, 29), (60, 87)):  # blur 58 and 174 px, so it reaches this far
+        signed = np.full((256, 256), float(level))
+        signed[:, 128:] = -5.0  # the edge is at x = 512 px
+        grid = cd.disc_range(signed, np.full((31, 31), float(level)))
+        right_side = 32 * np.arange(31) + 64
+        clean = grid[15] == 0
+        assert clean[right_side < 512 - distance - 4].all()
+        assert not clean[(right_side > 512 - distance) & (right_side <= 512)].any()
+        assert (grid[:, 15] == level + 5).all()  # the sign counts: in front is not behind
+
+
+def test_disc_range_at_full_size_is_the_same():
+    signed = np.kron(np.random.default_rng(0).uniform(-33, 33, (16, 16)), np.ones((16, 16)))
+    D_mean = np.random.default_rng(1).uniform(0, 40, (31, 31))
+    full = cd.disc_range(np.kron(signed, np.ones((4, 4))), D_mean)
+    assert (full <= cd.disc_range(signed, D_mean)).all()  # at 256 px it rounds outwards
 
 
 def test_unreadable_patches_get_the_nearest_reading():
@@ -112,20 +147,24 @@ def test_unreadable_patches_get_the_nearest_reading():
         cd.fill_unreadable(r, ok & False)
 
 
-def test_center_mask_marks_the_patch_centres():
+def test_patch_mask_marks_the_middle_of_each_patch():
     valid = np.zeros((31, 31), bool)
     valid[0, 0] = valid[30, 2] = True
-    mask = cd.center_mask(valid)
-    assert mask.sum() == 8
+    mask = cd.patch_mask(valid)
+    assert mask.sum() == 2 * 64
     # Patch (30, 2) covers pixels 64-128 across and 960-1024 down: centre (96, 992), 24 and 248 here.
-    assert mask[7:9, 7:9].all() and mask[247:249, 23:25].all()
+    assert mask[4:12, 4:12].all() and mask[244:252, 20:28].all()
+    # Neighbours touch without overlapping, so a valid area has no holes.
+    everywhere = cd.patch_mask(np.ones((31, 31), bool))
+    assert everywhere[4:252, 4:252].all() and everywhere.sum() == 248**2
 
 
 def write_run(folder, name, split, r, conf):
     meta = {"split": split, "image_px": 1024, "patch": 64, "stride": 32, "r_limit": 140.0}
     grid = np.ones((31, 31), np.float32)
     np.savez(folder / f"{name}.npz", aif_256=np.full((3, 256, 256), 0.5, np.float32),
-             D_256=np.full((256, 256), 12, np.float32), r_grid=r * grid, conf_grid=conf * grid,
+             D_256=np.full((256, 256), 12, np.float32),
+             D_signed_256=np.full((256, 256), -12, np.float32), r_grid=r * grid, conf_grid=conf * grid,
              tex_grid=grid, D_mean_grid=12 * grid, D_std_grid=0 * grid)
     (folder / f"{name}.json").write_text(json.dumps(meta))
 
@@ -148,4 +187,5 @@ def test_dataset(tmp_path):
                                                (1, 1, 256, 256), (1, 1, 256, 256)]
     r, aif, D, mask = batch
     assert r.dtype == aif.dtype == D.dtype == torch.float32 and mask.dtype == torch.bool
-    assert bool((r == 30).all()) and int(mask.sum()) == 4 * 31 * 31
+    assert bool((r == 30).all()) and int(mask.sum()) == 64 * 31 * 31
+    assert val.r_max == 30

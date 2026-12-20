@@ -76,12 +76,10 @@ def test_collect_resume_and_figure(setup, capsys):
     assert sample["aif_256"].shape == (3, 256, 256) and sample["r_grid"].shape == (15, 15)
     assert np.abs(sample["D_signed_256"]) == pytest.approx(sample["D_256"], abs=1e-4)
     _, valid = cd.sample_masks(sample)
-    assert valid.sum() >= 150  # all but the column that straddles the two depths
-    assert not valid[:, 7].any()
-    # Patches next to the depth edge also see the other side's blur, so look at the outer ones.
-    outer = valid.copy()
-    outer[:, 3:12] = False
-    assert sample["r_grid"][outer] == pytest.approx(1.7 * sample["D_mean_grid"][outer], abs=0.8)
+    assert valid.sum() >= 100
+    assert not valid[:, 7].any()  # straddles the two depths
+    # Every valid reading is right. Without the disc rule, some near the depth edge would not be.
+    assert sample["r_grid"][valid] == pytest.approx(1.7 * sample["D_mean_grid"][valid], abs=0.8)
     assert "val: 2 runs" in capsys.readouterr().out
 
     # Collected again from nothing, a run is the same.
@@ -93,6 +91,38 @@ def test_collect_resume_and_figure(setup, capsys):
     figure.main(["train_0000_0", "--data", str(folder), "--out", str(tmp_path / "figures"),
                  "--curve", str(ROOT / "reports/response/response_texture_c.json")])
     assert (tmp_path / "figures" / "train_0000_0.png").stat().st_size > 0
+
+
+def test_the_large_D_camera(setup):
+    module, args, calls, tmp_path = setup
+    module.main([*args, "--count", "4", "--cameras", "2"])
+    assert {p.stem for p in (tmp_path / "collect").glob("*.json")} == {"train_0000_2",
+                                                                       "train_0003_2"}
+    assert all(33 <= largest <= 100.001 for _, largest in calls)
+
+
+def test_remeasure(setup, monkeypatch):
+    module, args, calls, tmp_path = setup
+    old, new = tmp_path / "collect", tmp_path / "wide"
+    module.main([*args, "--count", "1"])
+    before = {p.name: p.read_bytes() for p in old.iterdir()}
+    again = [*args[:2], "--remeasure", "--source", str(old), "--out", str(new)]
+    module.main(again)
+    assert len(calls) == 2  # BokehNet did not run again
+    first, second = (cd.load_sample(folder, "train_0000_0") for folder in (old, new))
+    assert {p.name for p in new.iterdir()} == set(before)  # only what exists in the source
+    for key in first.keys() - {"meta"}:
+        assert second[key] == pytest.approx(first[key], rel=1e-3, abs=1e-3), key
+    assert second["meta"]["render_git_commit"] == first["meta"]["git_commit"]
+    assert second["meta"]["seed"] == first["meta"]["seed"]
+
+    (new / "train_0000_0.json").unlink()
+    monkeypatch.setattr(cd, "TRIAL_BLURS", np.arange(0, 121, 2.0))
+    module.main(again)
+    assert cd.load_sample(new, "train_0000_0")["meta"]["r_limit"] == 120
+    assert {p.name: p.read_bytes() for p in old.iterdir()} == before
+    with pytest.raises(SystemExit):
+        module.main([*args, "--remeasure", "--source", str(old)])  # over its own source
 
 
 def test_a_failed_run_does_not_stop_the_others(setup, monkeypatch):

@@ -82,7 +82,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("run", help="e.g. train_0000_0")
     parser.add_argument("--curve", type=Path, default=UNTILED_CURVE)
-    parser.add_argument("--data", type=Path, default=ROOT / "data" / "collect")
+    parser.add_argument("--data", type=Path, default=ROOT / "data" / "collect_wide")
     parser.add_argument("--out", type=Path, default=ROOT / "runs" / "phase4" / "one_scene")
     args = parser.parse_args(argv)
     if not args.curve.is_file():
