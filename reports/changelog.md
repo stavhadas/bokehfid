@@ -4,13 +4,14 @@
 
 ## Where we stand
 
-- **The project now runs BokehNet without tiles.** With tiles, the blur of a region also depends on what else
-  falls in its tile, so no correction of the map can work reliably.
-- **Data is being collected** for Correction B, the small network that looks at the image.
-- **Blocking:** the network does not yet pass its first basic test (memorising 4 runs). Training waits for a fix.
+- **Change of direction:** untiled BokehNet is good enough without a correction. Corrections A and B now target
+  the tiled mode, which is the Genfocus default.
+- **We found a rule for the tiled mode:** the blur is right only if the same tile also holds something sharp.
+- **On hold:** training B. The data we collected is untiled, so it can't train a tiled B.
 - **Untiled BokehNet is already close to a real lens** on our calibration scenes: typically 1 px off. Correction A
   removes most of the remaining bias, but the typical error stays about 1 px.
-- **Not known yet:** whether B beats A, and how either does at blurs above 56 px.
+- **Not known yet:** whether any correction can reach 12 to 50 px of blur in a tile with nothing sharp. A short
+  experiment (8 runs, about 25 minutes) would show it.
 
 Background: [paper.md](paper.md). Next jobs and their commands: [todo.md](todo.md).
 
@@ -54,11 +55,27 @@ Background: [paper.md](paper.md). Next jobs and their commands: [todo.md](todo.m
   2. With that fixed, the error of D fell only from 8.8 to 6.9 in 300 steps. It should get close to 0. We
      don't know the cause yet.
 
+- **What goes wrong with tiles** (existing runs, no new ones). Of the planes that want more than 5 px:
+
+  | What the tile holds | Planes | Share of the wanted blur drawn |
+  | --- | --- | --- |
+  | something nearly sharp | 15 | 105% |
+  | in between | 28 | 75% |
+  | nothing sharp | 25 | 22% |
+
+  ![Blur by tile content](figures/tiled_rule.png)
+
+  One curve (Correction A as it is) could lower the mean error from 4.5 to about 3.4 px at best. A version
+  that also knows the lowest blur in each tile could reach about 2.1 px. These are predictions.
+  Details: [tiled_correction_analysis.md](experiments/tiled_correction_analysis.md).
+
 ### Decisions
 
 | Decision | Why |
 | --- | --- |
-| Run everything untiled from now on | with tiles, blur is not a function of D alone |
+| Run everything untiled (*reversed later the same day*) | with tiles, blur is not a function of D alone |
+| **Untiled BokehNet counts as correct: no correction** | about 1 px median error, up to 56 px of blur |
+| **Corrections A and B target the tiled mode** | it is the Genfocus default, and it is where the error is |
 | B learns the whole range, D = 0 to 100 (first plan: up to 33) | nobody has tested A above 33 |
 | One more camera per scene for large D: 120 extra runs | the first 240 runs stop at D = 33 |
 | Above D = 8, the loss counts relative errors | otherwise large D would dominate training |
@@ -73,14 +90,14 @@ Background: [paper.md](paper.md). Next jobs and their commands: [todo.md](todo.m
 
 | Job | State on Sunday |
 | --- | --- |
-| collect-a and collect-b (240 runs, D up to 33) | running |
+| collect-a and collect-b (240 untiled runs, D up to 33) | finished. Next: use them to test "untiled is correct" on 120 cluttered scenes |
+| Tiled gap runs (8 runs, D = 12 to 22) | ready to send |
 | Untiled response curve and Correction A on all calibration scenes | finished |
-| collect-c (120 runs, D = 33 to 100) | waits for collect-a and collect-b |
-| Training B | waits for the memorising test, the untiled curve and all 360 runs |
+| collect-c (120 runs, D = 33 to 100) | on hold: planned for untiled |
+| Training B | on hold: needs tiled data |
 
 ## To decide together on Thursday
 
-- Should B stop at D = 80 instead of 100? Above 80 we have no reliable reading, even in large boxes. This must
-  be settled before collect-c starts, so it may be decided earlier.
+- Is a correction of the tiled mode worth it, if running untiled gives a smaller error and is faster?
 - Which two stronger virtual lenses should test the corrections at large blur?
 - Should the final test include a stronger lens too? With our current lenses it never goes above D ≈ 25.

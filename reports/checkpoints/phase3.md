@@ -294,3 +294,10 @@ Confirmed by the students on 2026-12-20, before any closed-loop result:
 - The choices made earlier stay fixed for the new curve, before we see it: confidence ≥ 0.7, no
   texture-energy filter, midpoint, clipping, curve c, isotonic. `NAIVE_UNITS` stays "radius", because it
   comes from BokehMe's definition and not from our data.
+- 2026-12-20 (students, after the Step 4 results): **untiled BokehNet counts as correct, and needs no
+  correction.** Basis: a median error of 0.99 px on 4 scenes × 6 lens settings, for blurs up to 56 px, with one
+  seed. Known limits: above 30 px it draws about 4 px too much, and on the first 2 cluttered training scenes it
+  blurred 2–9 px more than its curve predicts.
+- 2026-12-20 (students): **Corrections A and B now target the tiled mode,** the Genfocus default. This
+  reverses the switch to untiled for A, B and the final evaluation. Untiled becomes the reference. Analysis:
+  [tiled_correction_analysis.md](../experiments/tiled_correction_analysis.md).

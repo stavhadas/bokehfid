@@ -1,5 +1,10 @@
 # Checkpoint 4
 
+> **Change of direction, 2026-12-20:** B now targets **tiled** BokehNet, because the students judged the untiled
+> mode correct as it is. Everything below was planned for untiled runs. Collection (collect-c, re-measuring)
+> and training are **on hold** until we know whether a correction can work in tiled mode:
+> [tiled_correction_analysis.md](../experiments/tiled_correction_analysis.md).
+
 **Status (2026-12-20): in progress. There are no BokehNet results yet, so everything marked "pending"
 is still open.**
 
@@ -7,7 +12,7 @@ is still open.**
 | --- | --- |
 | 1. Learning setup | done: drafted by Claude, confirmed by the students |
 | 2. Training scenes | code done, 6 trial scenes approved, all 120 rendered |
-| 3. Collect data | collect-a and collect-b (cameras 0 and 1, D up to 33) are running; collect-c (camera 2, D 33–100) comes after them |
+| 3. Collect data | collect-a and collect-b (cameras 0 and 1, D up to 33) have finished (20 December); collect-c (camera 2, D 33–100) is on hold |
 | 4. Network and loss | code done and tested on synthetic data |
 | 5. Overfit test | **not passed**, twice: first the network learned dots; with the new loss it learns too slowly (see Results) |
 | 6. Train, choose λ | pending; also needs the untiled curve from Phase 3 |
@@ -84,7 +89,7 @@ The focus is always on a surface in the picture. The cameras differ in the large
 
 | Job | Cameras | Largest D | Runs |
 | --- | --- | --- | --- |
-| collect-a, collect-b (running) | 0 and 1 | 10 to 33 | 240 |
+| collect-a, collect-b (finished) | 0 and 1 | 10 to 33 | 240 |
 | collect-c (next) | 2 | 33 to 100 | 120 |
 
 **A patch is valid** (counts in the loss) if all of these hold:
@@ -142,7 +147,7 @@ runs there are none above 33. After the confidence rule there will be fewer.
 
 **Order of the jobs:**
 
-1. Let collect-a and collect-b finish with the code they started with. **No `git pull` in `~/bokehfid`
+1. *Done, 20 December.* Let collect-a and collect-b finish with the code they started with. **No `git pull` in `~/bokehfid`
    until then**, and no new job, because a new job pulls too. Their files would record the wrong
    commit. If one is killed, restart it before pulling.
 2. Pull, then `bash jobs/collect_phase4.sh --remeasure`. It measures the saved images of `data/collect/`
