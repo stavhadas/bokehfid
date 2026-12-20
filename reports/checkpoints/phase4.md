@@ -1,7 +1,46 @@
 # Checkpoint 4
 
-**Status: the code of Steps 2 (training scenes) and 3 (data collection) is written and tested on the
-laptop. Step 3 has not run on BokehNet yet.**
+**Status (2026-12-20): in progress. There are no BokehNet results yet, so everything marked "pending"
+is still open.**
+
+| Step | Status |
+| --- | --- |
+| 1. Learning setup | done: drafted by Claude, confirmed by the students |
+| 2. Training scenes | code done, 6 trial scenes approved, full render of 120 started |
+| 3. Collect data | code done; first scene (2 runs) collected on the real BokehNet, to be interpreted |
+| 4. Network and loss | code done and tested on synthetic data |
+| 5. Overfit test | pending; needs 2 collected scenes |
+| 6. Train, choose λ | pending; also needs the untiled curve from Phase 3 |
+| 7. Closed-loop validation | pending |
+
+## Step 1: the learning setup
+
+*Drafted by Claude at the students' request, confirmed by the students on 2026-12-20.*
+
+**Q1. In training the input is the measured r (noisy), at test time the desired r\* (clean). Why can
+that hurt, and how does averaging help?**
+
+- **Noise makes the network too careful.** Suppose we measure 24 px. The true blur may have been 20 px
+  with an error upwards, or 28 px with an error downwards. The network learns to answer with something
+  typical for all of these, so its answers are pulled towards the middle of the data. At test time
+  r\* has no error, but the network still holds back: too little D for large blurs, too much for
+  small ones.
+- **Averaging makes the noise smaller**, and the pull with it. Averaging over 3 seeds would cut
+  independent seed noise by about √3, but it costs three times the BokehNet runs.
+- **For us this effect should be small above the dead zone.** Seed noise was 0.4–3 px in Phase 2, on
+  blurs of up to about 56 px. Each reading already averages over a 64 px patch, and we drop the
+  unreliable ones. So we spend the runs on more scenes, not on more seeds.
+- **The dead zone is the bigger mismatch.** A region left sharp reads about 2 px whether we asked for
+  D = 0 or D = 6, so r ≈ 2 px does not tell which D was asked.
+
+**Q2. If BokehNet's error didn't depend on content at all, what would Δ learn?**
+
+- **Almost nothing.** The curve would already give the right D for every r, so Δ would be close to 0
+  and B would equal A.
+- If the curve itself were slightly off (it was measured on flat cards, not on scenes), Δ would learn
+  that error: a small correction that depends only on r and looks the same on every image.
+- **So this is what to look for:** if Δ changes between textures or near edges at the same r, B is using
+  the image. If it only follows r, then a better curve would do the same job.
 
 ## Step 2: training scenes
 
@@ -28,7 +67,7 @@ this; that needs the full-size trial on the cluster.
 **Cluster trial (2026-12-20):** the students looked at the 6 full-size scenes and approved them. A
 close look at `train_0000` shows no grain. The full render of 120 scenes was started.
 
-**To check on the 6 trial scenes:** texture, highlights, range of depths, stray helper objects,
+**What we checked on the 6 trial scenes:** texture, highlights, range of depths, stray helper objects,
 missing textures (magenta), and grain. Grain matters because the ruler could take it for texture.
 
 Run:
@@ -76,7 +115,49 @@ Run, as GPU jobs:
 3. `bash jobs/collect_phase4.sh`. About 5 GPU-hours, estimated from 57 s per untiled run (Phase 3) and
    15 s of measuring on the laptop.
 
-**What we see in the one-scene figure:** (to fill in)
+**What we see in the one-scene figure:** pending (students).
+
+- Whole objects or textures in one colour: BokehNet's error depends on content, and B has something to
+  learn.
+- Random speckle: mostly noise, and B probably can't improve much on A.
+
+## Step 4: the network and the loss
+
+The network gives `D̂ = g⁻¹(r) + scale · U-Net(r, image)`, clamped to 0–100. `g⁻¹` is Correction A and
+stays frozen. The U-Net has about 1.9M parameters, and `scale` is learned, starting at 0.1, so training
+starts close to A.
+
+The loss is the mean |D̂ − D| over the valid patches, plus λ times the mean jump between neighbouring
+pixels of D̂ (total variation), which keeps the map smooth.
+
+Training: AdamW, learning rate 1e-3 falling to 0 (cosine), batch 8, 100 epochs, random flips. After each
+epoch we log the validation error of D for B and for A on the same patches, and keep the network with
+the lowest error for B.
+
+**Laptop check** on 4 made-up runs (128 px crops, λ = 0): the error of D falls from 2.4 to 0.1 in 150
+steps, so the network can learn. The real overfit test is Step 5.
+
+## Steps 5–7: how to run, and what is fixed in advance
+
+Run, as GPU jobs:
+
+1. Overfit test, once 2 scenes (4 runs) are collected with `bash jobs/collect_phase4.sh --count 2`:
+   `python scripts/train_correction.py --overfit-n 4 --epochs 300 --lam-tv 0 --curve reports/response/response_texture_c.json`.
+   It only checks the code, so the tiled curve is fine here. The error of D must get close to 0.
+2. The same with `--lam-tv 0.1`, to see the map get smoother.
+3. Real training, once all scenes are collected and the untiled curve exists: one run each with
+   `--lam-tv 0`, `--lam-tv 0.01` and `--lam-tv 0.1`.
+
+**Fixed before seeing any results:**
+
+- λ is chosen from 0, 0.01 and 0.1, by the error of D̂ on the validation scenes only. The total loss
+  contains λ, so it can't be compared between runs.
+- B is compared with A on the same valid patches.
+- The test scenes stay locked until Phase 5.
+
+**Is the dataset large enough?** Claude's suggestion: train on 25%, 50% and 100% of the training
+scenes, with the same validation scenes. If the validation error still falls clearly from 50% to 100%,
+more scenes should help, and we go to 240. If it is flat, they won't.
 
 ## Decisions we made
 
@@ -90,7 +171,44 @@ Run, as GPU jobs:
   limit, as in Phase 2.
 - 2026-12-20: **save the focus side** (in front or behind) with the data, but don't give it to the
   network for now.
+- 2026-12-20: **B is trained only as a residual over A**, without a from-scratch comparison. We have
+  little data, and the curve already explains most of the behaviour. The price: we can't say how much
+  starting from A helped.
+- 2026-12-20: **network of 1–2M parameters.** A larger one memorizes about 100 training scenes more
+  easily.
 - Collection is **untiled**, following the Phase 3 decision. The tutorial page still says tiled.
+
+## Results
+
+| | |
+| --- | --- |
+| Training scenes (planned: 102 train, 18 validation) | pending |
+| Valid patches, train / validation | pending |
+| Time per BokehNet run, with measuring | pending (estimate: about 72 s) |
+| What r − g(D) looks like | pending |
+| Overfit test: passed? final loss | pending |
+| λ chosen | pending |
+| Validation error of D, A / B | pending |
+| Closed loop on validation, median error in px: none / A / B | pending |
+
+## Figures
+
+- One collected scene: `runs/phase4/one_scene/` (pending)
+- Overfit test: `reports/figures/phase4_overfit.png` (pending)
+- Training curves and validation samples (pending)
+
+## What surprised us
+
+- **D = 100 is not useful here**, although the response curve reaches it: our scenes never ask for more
+  than about D = 33, and runs spent above that teach B nothing we need.
+- **Measuring could have cost more time than BokehNet.** Fitting 961 patches one by one took minutes per
+  image on the laptop. Computing them together gives the same readings in 15 s.
+
+## Open questions for Claude
+
+- Do planes in front of and behind the focus blur differently? Phase 3 Step 4 will show it. If so, the
+  saved focus side can become an input of the network.
+- The tutorial's Phase 4 page still says tiled collection and 9 GPU-hours. Update it at Checkpoint 3.
 
 ## Choices made by Claude, open to change until the full set is rendered
 
