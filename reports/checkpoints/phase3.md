@@ -301,3 +301,6 @@ Confirmed by the students on 2026-12-20, before any closed-loop result:
 - 2026-12-20 (students): **Corrections A and B now target the tiled mode,** the Genfocus default. This
   reverses the switch to untiled for A, B and the final evaluation. Untiled becomes the reference. Analysis:
   [tiled_correction_analysis.md](../experiments/tiled_correction_analysis.md).
+- 2026-12-20 (students, later the same day): **handle both modes.** This replaces the two decisions above. On the 120
+  training scenes untiled BokehNet blurs 16–27% too much (`scripts/reports/untiled_training_scenes.py`), so it
+  isn't correct everywhere. Tiled and untiled each get their own curve, Correction A and Correction B.

@@ -1,8 +1,7 @@
 # Checkpoint 4
 
-> **Change of direction, 2026-12-20:** B now targets **tiled** BokehNet, because the students judged the untiled
-> mode correct as it is. Everything below was planned for untiled runs. Collection (collect-c, re-measuring)
-> and training are **on hold** until we know whether a correction can work in tiled mode:
+> **Scope, 2026-12-20:** Correction B is now planned for **both** modes, tiled and untiled. Everything below is the untiled
+> plan. Its 240 runs are collected. The tiled plan waits for the gap runs:
 > [tiled_correction_analysis.md](../experiments/tiled_correction_analysis.md).
 
 **Status (2026-12-20): in progress. There are no BokehNet results yet, so everything marked "pending"

@@ -64,3 +64,18 @@ misses is an estimate of the error that a correction with the same information w
    are 11 GPU-hours. The untiled runs of collect-a and collect-b can't be used for it.
 4. **If the blur jumps:** no map can give the sizes in between. The result is then the rule itself, and
    the advice to run untiled.
+
+## 5. Result of the gap runs (20 December)
+
+Step 1 above is done: 8 runs, tiled, seed 0 (`python scripts/reports/tiled_gap_figure.py`).
+
+![Gap runs](../figures/tiled_gap.png)
+
+- **D = 15 to 22 works:** 80–95% of the perfect blur, and regions of one run are within 7–27% of each other.
+- **D = 12 does not:** one image holds sharp regions (2–3 px) and blurred ones (15–18 px), on both textures. This is the
+  bad case we wrote down before we saw these runs.
+- **This range matters.** 25 planes of the closed loop lie in tiles with nothing sharp. 20 of them want less than 20 px,
+  where no single D is reliable. So the predicted 2.1 px (section 2) is probably too optimistic.
+- **New idea, not tested: an anchor.** Where a tile holds something sharp, planes get about 105% of the wanted blur.
+  A small spot of D = 0 in each tile might therefore fix the rest of it. The price is a small sharp spot, so the
+  question is how small it can be.

@@ -433,15 +433,16 @@ def timeline():
              ("Phase 2", "response curve:\nabout 15% too\nlittle blur (tiled)", GREEN),
              ("Phase 3", "closed loop fails\nwith tiles\n→ go untiled", ORANGE),
              ("Phase 3", "without tiles: 1 px\noff. A fixes the\nbias", GREEN),
-             ("Phases 4, 5", "collect data,\ntrain B, then the\nlocked test", BLUE)]
-    fig, ax = canvas(13, 2.5)
+             ("Phase 4", "240 new runs:\nuntiled blurs too\nmuch → fix both", ORANGE),
+             ("Phases 4, 5", "train B, then\nthe locked test", BLUE)]
+    fig, ax = canvas(14.9, 2.5)
     for i, (phase, text, color) in enumerate(steps):
         x = 0.15 + i * 1.84
         box(ax, x, 0.6, 1.66, 1.1, text, color, 10)
         ax.text(x + 0.83, 1.82, phase, ha="center", fontsize=10.5, fontweight="bold")
         if i:
             arrow(ax, (x - 0.2, 1.15), (x + 0.02, 1.15))
-    ax.text(0.15, 0.2, "green: result     orange: a result that changed the plan     blue: running now",
+    ax.text(0.15, 0.2, "green: result     orange: a result that changed the plan     blue: next",
             fontsize=10.5)
     save(fig, "timeline")
 

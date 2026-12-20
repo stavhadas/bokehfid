@@ -68,11 +68,11 @@ When the user says "Checkpoint N":
 - Data groups never mix: `data/scenes/calib` (Phases 1–3), `data/scenes/train` (Phase 4, split by
   scene into train/val), `data/scenes/test` (**locked until Phase 5**; never tune on it, and don't
   open it without `UNLOCK_TEST=True`).
-- **Tiling (decided 2026-12-20, after Phase 3 Step 4):** untiled BokehNet counts as correct (median
-  error about 1 px up to 56 px of blur) and gets no correction. Corrections A and B target the
-  **tiled** mode (`tiled=True`, the upstream default at 1024 px), and untiled runs are the reference.
-  With tiles, a region's blur depends on D and on the lowest D in its 512 px tile
-  (`reports/experiments/tiled_correction_analysis.md`). Never mix tiled and untiled data or curves.
+- **Tiling (decided 2026-12-20):** the project handles **both** modes, tiled (`tiled=True`, the upstream
+  default at 1024 px) and untiled. Each has its own response curve, Correction A and Correction B. Never
+  mix tiled and untiled data or curves. With tiles, a region's blur also depends on the lowest D in its
+  512 px tile (`reports/experiments/tiled_correction_analysis.md`). Untiled BokehNet is not exact either:
+  it blurs 16-27% too much on the training scenes.
 - Seeds default to `{0, 1, 2}`. Every run writes a JSON with all its inputs and the git commit.
 - `third_party/Genfocus/` is never edited. Upstream scripts run from that folder (LoRA path `"."`).
 - Logic lives in `src/bokehfid/`. Notebooks only display.

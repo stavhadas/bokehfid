@@ -4,14 +4,19 @@
 
 ## Where we stand
 
-- **Change of direction:** untiled BokehNet is good enough without a correction. Corrections A and B now target
-  the tiled mode, which is the Genfocus default.
-- **We found a rule for the tiled mode:** the blur is right only if the same tile also holds something sharp.
-- **On hold:** training B. The data we collected is untiled, so it can't train a tiled B.
-- **Untiled BokehNet is already close to a real lens** on our calibration scenes: typically 1 px off. Correction A
-  removes most of the remaining bias, but the typical error stays about 1 px.
-- **Not known yet:** whether any correction can reach 12 to 50 px of blur in a tile with nothing sharp. A short
-  experiment (8 runs, about 25 minutes) would show it.
+- **We now handle both modes,** tiled (the Genfocus default) and untiled, instead of choosing one.
+
+  | | Tiled | Untiled |
+  | --- | --- | --- |
+  | Response curve | done: too little blur (about 1.7 px per unit of D up to 30) | done: too much (about 2.2 px per unit) |
+  | Correction A | tried on one scene: mean error 9.2 → 7.2 px | tried on 4 scenes: 1.49 → 1.22 px |
+  | Correction B | no data yet, not trained | 240 runs collected, not trained |
+
+- **The two modes fail differently.** Tiled: the blur is right only if the same tile also holds something sharp.
+  Untiled: about 1 px off on the calibration scenes, but 16 to 27% too much blur on the 120 training scenes.
+- **B is blocked in both modes** until it passes its memorising test.
+- **Not known yet:** how to get less than 20 px of blur in a tile with nothing sharp. Next idea: add a small sharp spot
+  to the map.
 
 Background: [paper.md](paper.md). Next jobs and their commands: [todo.md](todo.md).
 
@@ -69,13 +74,35 @@ Background: [paper.md](paper.md). Next jobs and their commands: [todo.md](todo.m
   that also knows the lowest blur in each tile could reach about 2.1 px. These are predictions.
   Details: [tiled_correction_analysis.md](experiments/tiled_correction_analysis.md).
 
+- **Untiled is clearly less accurate on the training scenes** (collect-a and collect-b: 240 runs, 120 scenes, only
+  patches that pass our validity rule, one value per run):
+
+  | Wanted blur | Measured ÷ wanted, 4 calibration scenes | Measured ÷ wanted, training scenes | Typical error, training scenes |
+  | --- | --- | --- | --- |
+  | 2–13 px | 1.00 | 1.27 | 1.8 px |
+  | 13–30 px | 1.03 | 1.16 | 3.5 px |
+  | 30–56 px | 1.08 | 1.24 | 9.3 px |
+
+  ![Untiled BokehNet on the training scenes](figures/untiled_training_scenes.png)
+
+  A new curve fitted on these scenes lowers the typical error at 30–56 px from 9.3 to 4.5 px, on scenes it has not
+  seen. The rest differs from scene to scene, so one curve can't remove it. These are predictions, not new runs.
+
+- **Tiled gap runs (8 runs): large blurs work, small ones don't.** We asked for one D everywhere, so nothing in any
+  tile was sharp. From D = 15 up we get a reliable 20 px or more. At D = 12, parts of the image stay sharp while
+  others blur by 15 to 18 px. 20 of our 25 planes in such tiles want less than 20 px, so a correction that only
+  knows the tiles can fix less than we hoped.
+
+  ![Tiled gap runs](figures/tiled_gap.png)
+
 ### Decisions
 
 | Decision | Why |
 | --- | --- |
 | Run everything untiled (*reversed later the same day*) | with tiles, blur is not a function of D alone |
-| **Untiled BokehNet counts as correct: no correction** | about 1 px median error, up to 56 px of blur |
-| **Corrections A and B target the tiled mode** | it is the Genfocus default, and it is where the error is |
+| Untiled BokehNet counts as correct: no correction (*reversed later the same day*) | about 1 px median error, up to 56 px of blur |
+| Corrections A and B target only the tiled mode (*reversed later the same day*) | it is the Genfocus default, and it is where the error is |
+| **Handle both modes, each with its own curve, A and B** | untiled also has a clear error on the training scenes |
 | B learns the whole range, D = 0 to 100 (first plan: up to 33) | nobody has tested A above 33 |
 | One more camera per scene for large D: 120 extra runs | the first 240 runs stop at D = 33 |
 | Above D = 8, the loss counts relative errors | otherwise large D would dominate training |
@@ -84,17 +111,18 @@ Background: [paper.md](paper.md). Next jobs and their commands: [todo.md](todo.m
 
 - 120 random Blender scenes for training, all rendered.
 - The scripts that collect the training data, and the network with its training script.
-- A recap paper of the whole project so far, with 32 figures.
+- A recap paper of the whole project so far, with 37 figures. Its results are sorted by stage (response curve,
+  Correction A, Correction B, final test), and in each stage by tiled and untiled.
 
 ### Jobs
 
 | Job | State on Sunday |
 | --- | --- |
-| collect-a and collect-b (240 untiled runs, D up to 33) | finished. Next: use them to test "untiled is correct" on 120 cluttered scenes |
-| Tiled gap runs (8 runs, D = 12 to 22) | ready to send |
+| collect-a and collect-b (240 untiled runs, D up to 33) | finished and analysed (see Results) |
+| Tiled gap runs (8 runs, D = 12 to 22) | finished (see Results) |
 | Untiled response curve and Correction A on all calibration scenes | finished |
 | collect-c (120 runs, D = 33 to 100) | on hold: planned for untiled |
-| Training B | on hold: needs tiled data |
+| Training B | blocked by the memorising test. Tiled B also needs its own data |
 
 ## To decide together on Thursday
 

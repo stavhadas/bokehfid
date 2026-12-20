@@ -19,12 +19,12 @@ little in a realistic loop. The cause was tiling: denoising the image in separat
 between the map and the blur. Without tiles, and without any correction, the mean error on that scene
 drops from 9.2 to 3.0 px. This is one scene, one lens setting and one seed.
 
-We therefore moved the project to untiled denoising. On four calibration scenes with six lens settings
-each, the median error fell from 2.6 px with tiles to 1.0 px without. A correction from the new, untiled
-curve leaves that median unchanged, but removes most of the bias (+0.7 to −0.2 px) and helps at large
-blurs. We therefore treat the untiled mode as correct, and aim the corrections at the tiled mode, the default.
-There the blur is right only where the same tile also holds something sharp. Still pending: whether a
-correction can work around this, and the final evaluation on locked test scenes.
+On four calibration scenes with six lens settings each, the median error fell from 2.6 px with tiles to 1.0 px
+without. But on 120 more varied training scenes the untiled mode also fails: it draws about 16 to 27% too much
+blur. The two modes therefore go wrong in different ways, and we correct both. With tiles, the blur is
+right only where the same tile also holds something sharp. Without tiles, a correction from the untiled curve
+removes most of the bias on the calibration scenes (+0.7 to −0.2 px). Still pending: a correction that knows
+the tiles, the learned correction, and the final evaluation on locked test scenes.
 
 ## 1. Introduction
 
@@ -57,7 +57,8 @@ We study two corrections:
 
 1. A ruler for blur size, validated on renders with a known answer.
 2. Response curves for BokehNet on texture, with and without tiles.
-3. Three ways in which BokehNet departs from a lens: the dead zone, point lights and tiling.
+3. Four ways in which BokehNet departs from a lens: the dead zone, point lights, tiling, and too much blur
+   without tiles.
 4. A test of Correction A without tiles: it removes the bias at large blurs, and changes little elsewhere.
 
 **Three symbols are used throughout:**
@@ -153,12 +154,12 @@ Two consequences:
   the focus plane.
 
 **Units.** The Genfocus code does not say whether D is a radius or a diameter. In BokehMe the value is
-a disc *radius*, and our measurements agree (Section 5.1). So to get a diameter r\*, a user should ask for
+a disc *radius*, and our measurements agree (Section 5.1.1). So to get a diameter r\*, a user should ask for
 **D = r\*/2**. We call this "no correction", and a perfectly obedient model would give r = 2D.
 
 **Tiling.** At 1024 px, Genfocus by default cuts the image into 9 overlapping tiles of 512 px. At every
 step it denoises each tile separately and then blends them. A tile sees only its own piece of the map
-(Figure 6). This detail became central in Section 5.4.
+(Figure 6). This detail became central in Section 5.2.1.
 
 ![The nine tiles](figures/paper/tiles.png)
 
@@ -285,7 +286,7 @@ the model's own randomness. We average them first, because three repeats are not
 pieces of evidence. After the confidence rule, 287 of 349 readings remain, giving 160 averaged cells.
 
 > **Why we changed: no point lights in the curve.** The plan was to measure the curve on point lights
-> too. BokehNet never turned them into discs, so there was nothing to fit (Section 5.3). The curve, and
+> too. BokehNet never turned them into discs, so there was nothing to fit (Section 5.1.1). The curve, and
 > everything built on it, comes from texture only.
 
 *Source: [phase2.md](checkpoints/phase2.md), [phase2_sweep.md](experiments/phase2_sweep.md).*
@@ -342,6 +343,10 @@ leaves even at D = 0, we ask for 0.
 *Source: [phase3.md](checkpoints/phase3.md), Step 1.*
 
 ### 4.5 Correction B: a network that sees the image
+
+> **Scope.** We plan B for both modes, as two separately trained networks. This section describes the untiled one,
+> whose first data exists. A tiled B would need its own data (about 11 GPU-hours) and an input that shows where the
+> tiles are.
 
 **Why a network?** A gives the same answer for every image. If BokehNet's error depends on texture or on
 the surroundings, only a module that sees them can fix it.
@@ -435,7 +440,24 @@ really using the image. If the addition only follows r, a better curve would do 
 
 ## 5. Results
 
-### 5.1 The response curve: about 15% too little blur (tiled)
+The results follow the four stages of the project. Each stage looks at the **tiled** mode (the Genfocus default)
+first, then at the **untiled** mode, and then compares them.
+
+| Stage | Tiled | Untiled |
+| --- | --- | --- |
+| 1. Response curve (5.1) | done: about 15% too little blur | done: 8–16% too much at D = 8 to 30 |
+| 2. No correction, 4 scenes (5.2) | mean error 4.48 px | mean error 1.49 px |
+| 2. Correction A (5.2) | one scene only: 9.2 → 7.2 px | the same 4 scenes: 1.49 → 1.22 px |
+| 3. Correction B (5.3) | no data yet | 240 runs collected, not trained |
+| 4. Final evaluation (5.4) | *pending* | *pending* |
+
+The two results for Correction A come from different tests, so don't compare them with each other.
+
+### 5.1 Stage 1: the response curve
+
+Here we ask for a known D on flat cards and measure the blur that BokehNet draws.
+
+#### 5.1.1 Tiled: about 15% too little blur
 
 **BokehNet follows its map on texture, but draws less than it was asked for** (Figures 18 and 19).
 
@@ -467,9 +489,7 @@ Middle: the share of regions that blurred. Bottom: the spread over 3 seeds.
 At the same D, constant maps give about 8% more blur. Part of the rise between 40 and 50 is therefore
 the change of map type. Our calibration scenes never need the part of the curve above 40.
 
-### 5.2 The dead zone: small requests are all or nothing (tiled)
-
-**Below D = 8, the blur depends on the rest of the map.** The measurements do not scatter around a curve.
+**The dead zone: small requests are all or nothing.** Below D = 8, the blur depends on the rest of the map. The measurements do not scatter around a curve.
 They form two groups: regions blurred to roughly 2D, and regions left sharp at about 2 px (Figure 20).
 
 ![Low D readings](figures/phase2_sweep/low_D_cells.png)
@@ -493,9 +513,8 @@ in the map says otherwise. That would fit its training, if every training map co
 **Consequence:** no inverse curve can fix this, since the same D can give two results. Correction B sees
 the whole map and might do better.
 
-### 5.3 Point lights: sharp or erased, never a disc (tiled)
-
-**BokehNet did not turn a single light into the disc a lens would make.** We tried lights of 2.5, 8 and
+**Point lights are sharp or erased, never a disc.** BokehNet did not turn a single light into the disc a lens
+would make. We tried lights of 2.5, 8 and
 16 px, on black and on dark grey backgrounds (Figures 22 and 23).
 
 ![Growth and survival of lights](figures/phase2_probe_round2/points_growth_survival.png)
@@ -526,19 +545,88 @@ We report this as a limit of any correction that only changes the map. These run
 
 *Source: [phase2_probe_round2.md](experiments/phase2_probe_round2.md).*
 
-### 5.4 The closed loop: tiling breaks the link between map and blur
+**A map without anything sharp.** With one D everywhere, the tiled blur starts late (Figure 25). Two textures, seed
+0, nine regions per run:
 
-Next we used BokehNet like a camera. We took five textured planes at known depths, focused at 1.5 m with
-f/1.8, computed r\*, ran BokehNet with and without Correction A, and measured. Blender's own render
-matched r\* to within 0.1 px on all five planes, so the setup is sound.
+| D everywhere | Perfect | Bark: range (median) | Brick: range (median) |
+| --- | --- | --- | --- |
+| 10 | 20 px | 2–8 px (6) | 2–10 px (6) |
+| 12 | 24 px | 2–15 px (8) | 3–18 px (13) |
+| 15 | 30 px | 20–27 px (24) | 24–26 px (25) |
+| 18 | 36 px | 28–34 px (31) | 31–34 px (32) |
+| 22 | 44 px | 36–43 px (41) | 40–44 px (42) |
+| 30 | 60 px | 53–60 px (57) | 53–59 px (56) |
 
-**With tiles, the result was disappointing.** The mean error fell only from 9.2 to 7.2 px. From the probe
+![Tiled constant maps](figures/tiled_gap.png)
+
+**Figure 25.** One D everywhere, tiled. Each dot is one region. Three bark readings at D = 12 failed the
+confidence rule and are left out.
+
+- **From D = 15 up, the model obeys well:** 80 to 95% of the perfect blur, and the two textures agree.
+- **At D = 12, the same request gives sharp and blurred parts in one image.** On both textures the top left stays at
+  2 to 3 px, while the bottom right gets 15 to 18 px. So blurs below about 20 px cannot be requested reliably
+  when nothing in the tile is sharp.
+
+#### 5.1.2 Untiled: about 8 to 16% too much blur
+
+We repeated the sweep without tiles: 40 runs, same maps, seeds and fitting choices. The readings
+are in Section 5.1.3, next to the tiled ones.
+
+- **The sign of the error flips.** From D = 8 to 30 the model draws about 8–16% too much blur. With tiles it was
+  about 15% too little.
+- **The dead zone is almost gone.** Half of the regions blur at D ≈ 1.2, against 4.3 with tiles.
+- **Above D = 50 the curve is a rough guide.** Single regions at D = 80 read between 141 and 296 px.
+- **At D = 100 nothing could be measured.** None of the 36 readings passed the confidence rule.
+
+**A seam in the curve.** Between D = 40 and 50 it jumps from 80 to 134 px, where we change from grid to
+constant maps. Phase 2 had a few untiled constant maps on bark and brick. Together with the new ones they
+give about 2.45 px per unit at D = 30, 50 and 65, with no jump. So most of the jump comes from the map type.
+Our lenses need at most D = 25, so this does not affect them.
+
+#### 5.1.3 Side by side
+
+The two modes err in opposite directions (Figure 26).
+
+![The untiled curve](figures/phase3_untiled_curve.png)
+
+**Figure 26.** The untiled response curve against the tiled one. Right: the range our lenses need.
+
+| D | 2 | 4 | 8 | 12 | 20 | 30 | 40 | 50 | 65 | 80 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| tiled, r (px) | 4.5 | 7.2 | 13.2 | 21.8 | 34.7 | 51.7 | 65.8 | 92.7 | 111.8 | 129.8 |
+| untiled, r (px) | 4.9 | 9.1 | 18.6 | 25.8 | 43.1 | 68.2 | 80.0 | 133.9 | 167.4 | 209.2 |
+| tiled, r / 2D | 1.12 | 0.90 | 0.82 | 0.91 | 0.87 | 0.86 | 0.82 | 0.93 | 0.86 | 0.81 |
+| untiled, r / 2D | 1.21 | 1.14 | 1.16 | 1.08 | 1.08 | 1.14 | 1.00 | 1.34 | 1.29 | 1.31 |
+
+Both curves use only regions that blurred. Below D = 8, many tiled regions stay sharp and are not in this table.
+
+**One map, two outputs.** Under a constant map, untiled blur was about 1.3 times
+the tiled blur at D = 30 and 1.5 times at D = 65. With D = 10 everywhere on brick, tiled boxes ranged from
+2 to 10 px, while untiled boxes were all 12 to 13 px (Figure 27).
+
+![D = 10 everywhere](figures/phase2_sweep/const10_tiling.png)
+
+**Figure 27.** Brick with D = 10 everywhere. Left: tiled, almost unchanged. Right: untiled, evenly blurred.
+
+### 5.2 Stage 2: Correction A in realistic scenes
+
+Here we use BokehNet like a camera, in a *closed loop*: take textured planes at known depths, choose a lens, compute
+r\*, run BokehNet with and without Correction A, and measure the result.
+
+- **One scene first:** five planes, focused at 1.5 m with f/1.8, in both modes. Blender's own render matched r\* to
+  within 0.1 px on all five planes, so the setup is sound.
+- **Then 4 scenes with 6 lens settings each,** with one seed. Of 102 planes, 96 could be measured. Blender's renders
+  matched r\* with a median error of 0.02 px. Tiled runs were included here only without correction.
+
+#### 5.2.1 Tiled: blur depends on what else is in the tile
+
+**On the first scene, Correction A helped only a little.** The mean error fell from 9.2 to 7.2 px. From the probe
 data we had predicted about 3.3 px with A. One plane was fixed, two stayed sharp, and two got far too
 little blur at values of D where the curve had looked reliable.
 
 ![Tiled result](figures/phase3_once/patches_tiled.png)
 
-**Figure 25.** Correction A, tiled. Left: the request, with tile edges. Right: measured blur per patch.
+**Figure 28.** Correction A, tiled. Left: the request, with tile edges. Right: measured blur per patch.
 Plane 4 wants 23 px and gets 7. Plane 3 loses blur from left to right, as it passes into another tile.
 
 **The hypothesis.** The tile that covers plane 4 contains only that plane and background, so nothing in it
@@ -555,91 +643,41 @@ what would count as evidence:
 
 Both checks point to tiling.
 
+**The tile rule, on all 4 scenes.** That test showed *that* tiling causes the missing blur, not *how*. The tiled runs
+on 4 scenes show that the blur follows a rule (Figure 29). If a tile also holds something nearly
+in focus, planes get 105% of the wanted blur. If nothing in it is sharp, they get only 22%. The probe maps
+of Phase 2 show the same pattern. So one curve cannot correct the tiled mode: at best it would lower the
+mean error from 4.5 to about 3.4 px. A curve that also knows the lowest D in the tile could reach about
+2.1 px. Both numbers are predictions on held-out scenes, not results.
+
+![Blur by tile content](figures/tiled_rule.png)
+
+**Figure 29.** Left: tiled blur, by what else is in the tile. Right: the error each correction would leave at best.
+
+**Can the map make up for it?** Only partly. With nothing sharp in the tile, D = 15 and up gives a predictable blur of
+20 px or more, but smaller blurs are unreliable (Section 5.1.1). Of the 25 planes in such tiles, 20 want less than
+20 px. So the 2.1 px above is probably too optimistic.
+
+**Still missing:** Correction A has been run with tiles on one scene only, and the version that knows the tiles is not
+built.
+
+#### 5.2.2 Untiled: close on simple scenes, too much blur on varied ones
+
+**On the first scene, removing the tiles helped more than correcting the map.** Without any correction, the mean error
+fell from 9.2 to 3.0 px. Correction A, still built from the tiled curve here, made it 4.3 px (Figure 30).
+
 ![Untiled result](figures/phase3_once/patches_untiled.png)
 
-**Figure 26.** The same request without tiles. Planes 2, 3 and 4 are now close to what we want. Plane 0
+**Figure 30.** The same request without tiles. Planes 2, 3 and 4 are now close to what we want. Plane 0
 gets too much blur, because A was built for a model that blurs too little.
 
-![Errors of the four runs](figures/paper/closed_loop_errors.png)
-
-**Figure 27.** Error per plane for all four runs.
-
-| Error over 5 planes | Tiled, none | Tiled, A | Untiled, none | Untiled, A (tiled curve) |
-| --- | --- | --- | --- | --- |
-| mean size | 9.2 px | 7.2 px | **3.0 px** | 4.3 px |
-| median size | 7.7 px | 6.8 px | 2.7 px | **2.2 px** |
-| bias (with sign) | −9.2 px | −6.6 px | −1.1 px | +3.1 px |
-
-**What we take from this:**
-
-- **Removing the tiles helped more than correcting the map.**
 - **Untiled BokehNet has its own error.** It draws 0.75 × 2D at D = 5.4 but 1.13 × 2D at D = 18: too little
   at small D, too much at large D. Across the five planes r rises steadily with D, so a new curve should
-  be able to correct it.
+  be able to correct it. That is what the untiled curve of Section 5.1.2 does.
 - **Some dead zone remains.** Plane 1 (D = 2.6) stays sharp in all four runs.
 
-The Phase 2 sweep had already hinted at this. Under a constant map, untiled blur was about 1.3 times
-the tiled blur at D = 30 and 1.5 times at D = 65. With D = 10 everywhere on brick, tiled boxes ranged from
-2 to 10 px, while untiled boxes were all 12 to 13 px (Figure 28).
-
-![D = 10 everywhere](figures/phase2_sweep/const10_tiling.png)
-
-**Figure 28.** Brick with D = 10 everywhere. Left: tiled, almost unchanged. Right: untiled, evenly blurred.
-
-> **Why we changed: from tiled to untiled.** We first kept tiling because it is the Genfocus default, and
-> so what users get. But a correction needs blur to be a function of D, and with tiles it also depends on
-> what else falls in the tile. Untiled runs are also about twice as fast. The price is that we no longer
-> test the default mode, and that the curve must be measured again. Genfocus warns of artefacts without
-> tiles at this size. We have seen none so far. Tiled runs remain as a reference.
-
-**What we had not shown yet.** This test shows *that* tiling causes the missing blur, not *how*. Section 5.5
-tests the "lowest D in the tile" rule on more scenes.
-
-*Source: [phase3_closed_loop_once.md](experiments/phase3_closed_loop_once.md).*
-
-### 5.5 Without tiles: the curve and Correction A
-
-**The untiled curve.** We repeated the sweep without tiles: 40 runs, same maps, seeds and fitting choices
-(Figure 29).
-
-![The untiled curve](figures/phase3_untiled_curve.png)
-
-**Figure 29.** The untiled response curve against the tiled one. Right: the range our lenses need.
-
-| D | 2 | 4 | 8 | 12 | 20 | 30 | 40 | 50 | 65 | 80 |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| r (px) | 4.9 | 9.1 | 18.6 | 25.8 | 43.1 | 68.2 | 80.0 | 133.9 | 167.4 | 209.2 |
-| r / 2D | 1.21 | 1.14 | 1.16 | 1.08 | 1.08 | 1.14 | 1.00 | 1.34 | 1.29 | 1.31 |
-
-- **The sign of the error flips.** From D = 8 to 30 the model now draws about 8–16% too much blur. With tiles it was
-  about 15% too little.
-- **The dead zone is almost gone.** Half of the regions blur at D ≈ 1.2, against 4.3 with tiles.
-- **Above D = 50 the curve is a rough guide.** Single regions at D = 80 read between 141 and 296 px.
-- **At D = 100 nothing could be measured.** None of the 36 readings passed the confidence rule.
-
-**A seam in the curve.** Between D = 40 and 50 it jumps from 80 to 134 px, where we change from grid to
-constant maps. Phase 2 had a few untiled constant maps on bark and brick. Together with the new ones they
-give about 2.45 px per unit at D = 30, 50 and 65, with no jump. So most of the jump comes from the map type.
-Our lenses need at most D = 25, so this does not affect them.
-
-**The full closed loop.** We ran 4 scenes with 6 lens settings each, with one seed. Of 102 planes, 96 could
-be measured (Figure 30). Blender's renders matched r\* with a median error of 0.02 px.
-
-![Full closed loop](figures/phase3_closed_loop.png)
-
-**Figure 30.** Wanted against measured blur, one mark per plane and lens setting. On the dashed line, the blur
-is exactly right.
-
-| | Median error | Mean error | Bias |
-| --- | --- | --- | --- |
-| tiled, no correction (Genfocus default) | 2.61 px | 4.48 px | −3.24 px |
-| untiled, no correction | 0.99 px | 1.49 px | +0.73 px |
-| untiled, Correction A | 0.99 px | 1.22 px | −0.16 px |
-
-**Removing the tiles did most of the work.** With tiles, 21 of the 68 planes that want more than 5 px stayed
-sharp. Without tiles, one did.
-
-**Correction A helps where the blur is large:**
+**On 4 scenes, Correction A lowers the mean error from 1.49 to 1.22 px.** It now uses the untiled curve. The
+median stays at 0.99 px, and the bias goes from +0.73 to −0.16 px. It helps where the blur is large:
 
 | Wanted blur | Planes | Median error, none → A | Bias, none → A |
 | --- | --- | --- | --- |
@@ -651,67 +689,127 @@ sharp. Without tiles, one did.
 median error is 0.9899 px with A and 0.9901 px without, which we count as a tie. A is better on 55 of
 the 96 planes. So A removes the systematic excess at large blurs, and small blurs had little left to correct.
 
-> **Why we changed: from untiled back to tiled.** Without tiles, BokehNet is right to about 1 px on these scenes,
-> so we treat it as correct and do not correct it. (Two limits: one seed, and 2–9 px of extra blur on the first
-> two cluttered scenes.) The corrections now target the tiled mode, the Genfocus default, where the error is.
-> Section 4.5 and the pending tables below still describe the untiled plan for B, which is **on hold**.
+**On the training scenes, untiled blurs too much.** The 240 runs collected for Correction B, all without
+correction, cover 120 more varied scenes. We took the patches that pass our validity rule, and one value per run
+(Figure 31):
 
-**What goes wrong in a tile.** The tiled blur follows a rule (Figure 31). If a tile also holds something nearly
-in focus, planes get 105% of the wanted blur. If nothing in it is sharp, they get only 22%. The probe maps
-of Phase 2 show the same pattern. So one curve cannot correct the tiled mode: at best it would lower the
-mean error from 4.5 to about 3.4 px. A curve that also knows the lowest D in the tile could reach about
-2.1 px. Both numbers are predictions on held-out scenes, not results.
+| Wanted blur | r / r\*, calibration scenes | r / r\*, training scenes | Typical error, training scenes |
+| --- | --- | --- | --- |
+| 2–13 px | 1.00 | 1.27 | 1.8 px |
+| 13–30 px | 1.03 | 1.16 | 3.5 px |
+| 30–56 px | 1.08 | 1.24 | 9.3 px |
 
-![Blur by tile content](figures/tiled_rule.png)
+![Untiled BokehNet on the training scenes](figures/untiled_training_scenes.png)
 
-**Figure 31.** Left: tiled blur, by what else is in the tile. Right: the error each correction would leave at best.
+**Figure 31.** Untiled, no correction. Most training scenes lie above the dotted line, and above the curve that we
+measured on flat cards.
 
-**Front and behind.** With tiles, planes behind the focus lost much more blur than planes in front: 11.6 against
-3.6 px on average, for wanted blurs of 13–26 px. Without tiles we see no clear difference at similar blur sizes.
+A curve refitted on these scenes would lower the typical error at 30–56 px from 9.3 to about 4.5 px, on scenes it
+was not fitted on. The rest differs from scene to scene, so no single curve can remove it. This is what
+B could learn. These are predictions, not new runs. We do not know yet why these scenes get more blur. In a
+simulation with known blurs, the ruler was off by only about 1 px on such patches, so it is
+probably not the cause.
 
 **Point lights** still fail. Only 11 of 38 could be measured without correction and 9 with A, and those were
 typically 18 and 12.5 px off.
 
-*Source: [phase3.md](checkpoints/phase3.md), Step 4.*
+#### 5.2.3 Side by side
 
-### 5.6 Correction B: first checks
+**The first scene, all four runs** (Figure 32):
 
-**The overfit test did not pass at first, although its number looked perfect.** The classic first test is to
+![Errors of the four runs](figures/paper/closed_loop_errors.png)
+
+**Figure 32.** Error per plane for all four runs.
+
+| Error over 5 planes | Tiled, none | Tiled, A | Untiled, none | Untiled, A (tiled curve) |
+| --- | --- | --- | --- | --- |
+| mean size | 9.2 px | 7.2 px | **3.0 px** | 4.3 px |
+| median size | 7.7 px | 6.8 px | 2.7 px | **2.2 px** |
+| bias (with sign) | −9.2 px | −6.6 px | −1.1 px | +3.1 px |
+
+> **Why we changed: from tiled to untiled** (*later changed again, see the next box*)**.** We first kept tiling because it is the Genfocus default, and
+> so what users get. But a correction needs blur to be a function of D, and with tiles it also depends on
+> what else falls in the tile. Untiled runs are also about twice as fast. The price is that we no longer
+> test the default mode, and that the curve must be measured again. Genfocus warns of artefacts without
+> tiles at this size. We have seen none so far. Tiled runs remain as a reference.
+
+**The 4 scenes with 6 lens settings** (Figure 33):
+
+![Full closed loop](figures/phase3_closed_loop.png)
+
+**Figure 33.** Wanted against measured blur, one mark per plane and lens setting. On the dashed line, the blur
+is exactly right.
+
+| | Median error | Mean error | Bias |
+| --- | --- | --- | --- |
+| tiled, no correction (Genfocus default) | 2.61 px | 4.48 px | −3.24 px |
+| tiled, Correction A | *not run* | *not run* | *not run* |
+| untiled, no correction | 0.99 px | 1.49 px | +0.73 px |
+| untiled, Correction A | 0.99 px | 1.22 px | −0.16 px |
+
+**Removing the tiles did most of the work.** With tiles, 21 of the 68 planes that want more than 5 px stayed
+sharp. Without tiles, one did.
+
+**Front and behind.** With tiles, planes behind the focus lost much more blur than planes in front: 11.6 against
+3.6 px on average, for wanted blurs of 13–26 px. Without tiles we see no clear difference at similar blur sizes.
+
+> **Why we changed: correct both modes.** After the calibration scenes we called untiled "correct" and planned to
+> correct only the tiled mode. The training scenes showed that untiled has its own error. Tiled is the Genfocus
+> default, and untiled is the more accurate mode so far. Each now gets its own curve, Correction A and Correction B.
+
+*Sources: [phase3_closed_loop_once.md](experiments/phase3_closed_loop_once.md), [phase3.md](checkpoints/phase3.md),
+Step 4, and [tiled_correction_analysis.md](experiments/tiled_correction_analysis.md).*
+
+### 5.3 Stage 3: Correction B
+
+#### 5.3.1 Both modes: the overfit test blocks training
+
+**The first overfit test failed, although its number looked perfect.** The classic first test is to
 memorise a tiny dataset. On 4 runs with λ = 0, the error of D fell from 8.76 to 0.19 Genfocus units
-(Figure 32). But the loss counted only the 2 × 2 map pixels at the centre of each patch. The network
-corrected exactly those and left the rest as A had it (Figure 33). Just outside the centres the error was
+(Figure 34). But the loss counted only the 2 × 2 map pixels at the centre of each patch. The network
+corrected exactly those and left the rest as A had it (Figure 35). Just outside the centres the error was
 still 8.91. λ = 0.1 did not prevent this.
 
 ![Overfit test](figures/phase4_overfit.png)
 
-**Figure 32.** The first overfit test, measured at the patch centres only. The test used the old tiled curve
+**Figure 34.** The first overfit test, measured at the patch centres only. The test used the old tiled curve
 on untiled data, so the dashed line says nothing about how good A is.
 
 ![Dots in the predicted map](figures/phase4_overfit_dots.png)
 
-**Figure 33.** Why the test failed. The light dots are the corrected patch centres. Bottom row: a close-up.
+**Figure 35.** Why the test failed. The light dots are the corrected patch centres. Bottom row: a close-up.
 
 > **Why we changed: the loss covers whole areas.** Each patch now counts with its middle 8 × 8 map pixels.
 > Neighbouring patches touch, so the network cannot get away with dots. The
 > dots are no longer rewarded, but the test **still does not pass**: in 300 steps the error fell only from
 > 8.8 to 6.9. The cause is not known yet, and real training waits for it.
 
-**The first training pair** is shown in Figure 34. Of its 961 patches, 338 are valid. Before the disc rule
+Tiled and untiled B share this code, so neither can be trained before the test passes.
+
+#### 5.3.2 Tiled: no data yet
+
+A tiled B needs its own training runs (about 11 GPU-hours) and an input that shows where the tiles are. We decide on it
+after the version of Correction A that knows the tiles, because B has to beat that one.
+
+#### 5.3.3 Untiled: data collected, not trained
+
+**The data.** All 240 runs with D up to 33 are collected, on 120 scenes. The 120 runs for D = 33 to 100 are not.
+Section 5.2.2 shows what B could learn from them: an error that differs from scene to scene.
+
+**The first training pair** is shown in Figure 36. Of its 961 patches, 338 are valid. Before the disc rule
 it was 573, including a ring of patches around the dark cube that read about 30 px too much. That
 was probably the ruler mixing two depths, not BokehNet.
 
 ![First collected scene](figures/paper/one_scene.png)
 
-**Figure 34.** One collected example (untiled). The last panel shows r − g(D): what A would get wrong.
+**Figure 36.** One collected example (untiled). The last panel shows r − g(D): what A would get wrong.
 
 > **For you to interpret.** Is the last panel structured, with whole objects in one colour, or random
 > speckle? Structure would mean that B has something to learn. Keep in mind that g is still the *tiled*
 > curve here. Untiled BokehNet blurs more at large D, so some overall red is expected. Compare objects
 > with a similar D.
 
-### 5.7 Pending results
-
-**(a) Correction B on validation scenes.**
+**Pending: Correction B on validation scenes.** The tiled table follows once its plan is fixed.
 
 | | No correction | A | B |
 | --- | --- | --- | --- |
@@ -724,7 +822,10 @@ was probably the ruler mixing two depths, not BokehNet.
 
 The stronger lenses will also be the first test of A at large blur.
 
-**(b) Final evaluation.** Planned: 8 locked test scenes × 4 lens settings × 3 methods × 2 seeds. The
+### 5.4 Stage 4: final evaluation (pending)
+
+Planned: 8 locked test scenes × 4 lens settings × 3 methods × 2 seeds, for one mode.
+Testing both modes doubles the runs, which is still to be decided. The
 project's targets are:
 
 - a blur error at least 30% lower than without correction,
@@ -733,9 +834,12 @@ project's targets are:
 
 | | Blur error | Change | LPIPS | SSIM | PSNR |
 | --- | --- | --- | --- | --- | --- |
-| no correction | *pending* | – | *pending* | *pending* | *pending* |
-| Correction A | *pending* | *pending* | *pending* | *pending* | *pending* |
-| Correction B | *pending* | *pending* | *pending* | *pending* | *pending* |
+| tiled, no correction | *pending* | – | *pending* | *pending* | *pending* |
+| tiled, Correction A | *pending* | *pending* | *pending* | *pending* | *pending* |
+| tiled, Correction B | *pending* | *pending* | *pending* | *pending* | *pending* |
+| untiled, no correction | *pending* | – | *pending* | *pending* | *pending* |
+| untiled, Correction A | *pending* | *pending* | *pending* | *pending* | *pending* |
+| untiled, Correction B | *pending* | *pending* | *pending* | *pending* | *pending* |
 
 LPIPS, SSIM and PSNR are standard scores of how similar two images are.
 
@@ -743,7 +847,7 @@ LPIPS, SSIM and PSNR are standard scores of how similar two images are.
 
 ![The path so far](figures/paper/timeline.png)
 
-**Figure 35.** The project so far, with the two results that changed the plan.
+**Figure 37.** The project so far, with the three results that changed the plan.
 
 **Obedience is more than a gain error.** We hoped for a smooth curve that only needed inverting. We did
 find one, but several effects do not fit it:
@@ -755,6 +859,7 @@ find one, but several effects do not fit it:
 | Dead zone (mostly gone without tiles) | no | perhaps: it sees the whole map |
 | Point lights | no | no: no map we tried makes a disc |
 | Tiling | only a small part, unless it knows the tile | perhaps, if it knows the tiles |
+| Too much blur without tiles | partly | perhaps: what remains differs between scenes |
 
 **A controlled test can miss how a model behaves in use.** Our curve looked reliable on probe maps, and
 then failed on the first realistic scene. Running that one example before the large batch saved us from
@@ -762,8 +867,8 @@ testing a correction on 24 cases where it could not work.
 
 ### Limitations
 
-- **The closed loop used one seed and simple scenes** of flat, textured planes. On the first two cluttered
-  training scenes, BokehNet blurred 2–9 px more than the untiled curve predicts.
+- **The closed loop used one seed and simple scenes** of flat, textured planes. On the training scenes untiled
+  BokehNet does clearly worse, and no correction has been run there yet. The tiled mode was not tested on them.
 - **A was tested on the scenes we used to develop it.** The curve comes from separate texture cards, but
   only the locked test scenes give an independent number.
 - **All data is synthetic.** BokehNet may behave differently on real photos.
@@ -778,17 +883,18 @@ testing a correction on 24 cases where it could not work.
 
 ### Open questions
 
-1. Why do cluttered scenes get more blur than the untiled curve predicts?
+1. Why do the training scenes get more blur than the untiled curve predicts?
 2. How does Correction A do above 56 px?
-3. Can the map make a tile with nothing sharp in it blur by 12 to 50 px?
+3. Can the map give blurs below 20 px in a tile with nothing sharp? One idea is to add a small sharp spot to the tile.
 4. Does looking at the image help, or is a good curve enough?
 
 ### Next steps
 
-1. Check Correction A against the 240 training runs, when they are finished.
-2. Finish the 240 running pairs, measure them again with the wider range of trial blurs, and collect the
-   120 runs for D = 33 to 100.
-3. Train B with the three values of λ.
+1. Find out why B fails its overfit test, and fix it. This blocks B in both modes.
+2. **Untiled:** refit A on the training scenes and test it in a closed loop. Then train B on the 240 runs, and
+   decide whether to add the 120 runs for D = 33 to 100.
+3. **Tiled:** test whether a small sharp spot in the map makes the rest of the tile blur correctly. Then choose how
+   Correction A should handle the tiles, and only after that decide on B.
 4. Write down the final evaluation protocol, and only then unlock the test scenes.
 
 ## References
@@ -824,7 +930,8 @@ All dates are in December 2026.
 | 20 | Dead zone | curve c (blurred regions only) | right size whenever a region blurs |
 | 20 | Curve type | isotonic | equal accuracy, better at large blurs |
 | 20 | Tiled or untiled, again | **untiled** for the curve, A, B and the final test | with tiles, blur is not a function of D alone |
-| 20 | Tiled or untiled, a third time | **correct the tiled mode**; untiled is the reference | untiled is already right to about 1 px |
+| 20 | Tiled or untiled, a third time | correct only the tiled mode (*reversed the same day*) | untiled was right to about 1 px on the calibration scenes |
+| 20 | Tiled or untiled, a fourth time | **both**, each with its own curve, A and B | untiled blurs 16–27% too much on the training scenes |
 | 20 | Assets of validation scenes | separate from training | the test scenes are also all new |
 | 20 | Largest D in training | 33 (*reversed the same day*) | covers the largest blur in our scenes (56 px) |
 | 20 | Largest D in training, again | **100**, with one more camera per scene | nobody has tested A above 33 |
