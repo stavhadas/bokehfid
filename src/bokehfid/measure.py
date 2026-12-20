@@ -11,6 +11,8 @@ continuous pixel coordinates, (x, y) from the top-left corner, so pixel (col, ro
 """
 
 import math
+import os
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
@@ -335,18 +337,67 @@ def measure_effective_blur_boxes(aif_lin, outs_lin, boxes, d_grid=None) -> list[
     return results
 
 
+def _patch_means(img: np.ndarray, patch: int, stride: int) -> np.ndarray:
+    """Mean of an HxWxC image inside every patch of the grid: (rows, columns, C)."""
+    sums = np.pad(img.cumsum(0).cumsum(1), ((1, 0), (1, 0), (0, 0)))
+    y = np.arange(0, img.shape[0] - patch + 1, stride)[:, None]
+    x = np.arange(0, img.shape[1] - patch + 1, stride)[None, :]
+    total = sums[y + patch, x + patch] - sums[y, x + patch] - sums[y + patch, x] + sums[y, x]
+    return total / patch**2
+
+
 def measure_effective_blur_grid(aif_lin, out_lin, patch: int = 64, stride: int = 64,
-                                d_grid=None) -> dict:
+                                d_grid=None, workers: int | None = None) -> dict:
     """:func:`measure_effective_blur` for every patch of a regular grid.
+
+    Gives the same readings, but computes the fit of all patches at once from running sums, which
+    is many times faster when there are hundreds of overlapping patches. ``workers`` threads
+    share the trial diameters (default: one per CPU this process may use, at most 8).
 
     Returns:
         d_eff, confidence and texture_energy, each a (rows, columns) array. Entry [r, c] is the
         patch whose top-left pixel is (x, y) = (c * stride, r * stride).
     """
-    height, width = np.shape(aif_lin)[:2]
-    tops = range(0, height - patch + 1, stride)
-    lefts = range(0, width - patch + 1, stride)
-    boxes = [(x, y, x + patch, y + patch) for y in tops for x in lefts]
-    fits = measure_effective_blur_boxes(aif_lin, [out_lin], boxes, d_grid)[0]
-    return {name: np.array([fit[name] for fit in fits]).reshape(len(tops), len(lefts))
-            for name in ("d_eff", "confidence", "texture_energy")}
+    aif, out = np.asarray(aif_lin, dtype=np.float64), np.asarray(out_lin, dtype=np.float64)
+    if aif.shape != out.shape:
+        raise ValueError(f"images differ in shape: {aif.shape} and {out.shape}")
+    if aif.ndim == 2:
+        aif, out = aif[..., None], out[..., None]
+    grid = _grid(d_grid)
+    # Centred first: the variances below are differences of large sums.
+    aif, out = aif - aif.mean(axis=(0, 1)), out - out.mean(axis=(0, 1))
+
+    def means(img):
+        return _patch_means(img, patch, stride)
+
+    out_mean = means(out)
+    out_variance = means(out * out) - out_mean**2
+    blurrer = _Blurrer(aif, grid[-1])
+
+    def errors_at(d):
+        """:func:`_fit_mse` of every patch, written with means, variances and covariances."""
+        pred = blurrer.blur(d) if _kernel_half(d) else aif
+        pred_mean = means(pred)
+        variance = means(pred * pred) - pred_mean**2
+        covariance = means(pred * out) - pred_mean * out_mean
+        gain = np.divide(covariance, variance, out=np.ones_like(variance), where=variance > 1e-20)
+        gain = np.clip(gain, *GAIN_LIMITS)
+        error = out_variance - 2 * gain * covariance + gain**2 * variance
+        return np.maximum(error, 0).mean(axis=2)
+
+    if workers is None:
+        cpus = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count()
+        workers = min(cpus or 1, 8)
+    with ThreadPoolExecutor(workers) as pool:
+        errors = np.stack(list(pool.map(errors_at, grid)))
+
+    rows, columns = errors.shape[1:]
+    readings = {name: np.empty((rows, columns))
+                for name in ("d_eff", "confidence", "texture_energy")}
+    for r in range(rows):
+        for c in range(columns):
+            window = (slice(r * stride, r * stride + patch), slice(c * stride, c * stride + patch))
+            d_eff, confidence = _best_diameter(grid, errors[:, r, c])
+            readings["d_eff"][r, c], readings["confidence"][r, c] = d_eff, confidence
+            readings["texture_energy"][r, c] = _texture_energy(aif[window])
+    return readings

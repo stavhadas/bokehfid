@@ -147,6 +147,21 @@ def test_grid_agrees_with_single_box():
     np.testing.assert_allclose(result["d_eff"][:, 2], 15, atol=0.5)
 
 
+def test_grid_agrees_with_boxes_on_hard_patches():
+    """Strong blur with noise, a nearly flat corner, a gain at its limit, a gray image."""
+    sharp = texture(256)
+    sharp[:100, :100] = 0.5 + 1e-4 * sharp[:100, :100]
+    out = 3 * disc_blur(sharp, 40) + np.random.default_rng(1).normal(0, 0.005, sharp.shape)
+    d_grid = np.arange(0, 80, 4.0)
+    boxes = [(x, y, x + 64, y + 64) for y in range(0, 193, 32) for x in range(0, 193, 32)]
+    for a, b in ((sharp, out), (sharp[..., 0], out[..., 0])):
+        result = measure_effective_blur_grid(a, b, patch=64, stride=32, d_grid=d_grid, workers=2)
+        fits = measure_effective_blur_boxes(a, [b], boxes, d_grid)[0]
+        for name in ("d_eff", "confidence", "texture_energy"):
+            np.testing.assert_allclose(result[name].ravel(), [fit[name] for fit in fits],
+                                       atol=1e-6)
+
+
 def test_boxes_agree_with_single_box_for_several_outputs():
     sharp = texture(128)
     outs = [disc_blur(sharp, 5), disc_blur(sharp, 18)]

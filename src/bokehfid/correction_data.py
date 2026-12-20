@@ -1,0 +1,241 @@
+"""Training data for Correction B: (image, D asked, blur r measured) triples. Phase 4 Step 3.
+
+scripts/collect_train.py makes the data with the functions here, and training reads it through
+:class:`CorrectionDataset`. Only the dataset's items need torch.
+
+Blur is measured on a grid of patches, while the network works on 256x256 maps. Two steps connect
+them: :func:`to_grid` averages a full-size map over the patches, and :func:`grid_to_map` enlarges a
+grid to 256x256. The measured r only needs the second. The desired r_star is a detailed full-size
+map, so at test time it goes through both (:func:`to_grid_and_back`), and the network always sees
+the same kind of input.
+
+Grid entry [row, col] is the patch whose top-left pixel is (col * stride, row * stride), as in
+``measure.measure_effective_blur_grid``.
+"""
+
+import json
+import zlib
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+
+from bokehfid.closed_loop import CONF_MIN
+from bokehfid.measure import DEFAULT_D_GRID
+
+PATCH, STRIDE, MAP_SIZE = 64, 32, 256
+# The largest D of each training map is drawn from this range. 33 is what Correction A asks for at
+# 56 px, the largest blur in our calibration scenes (students' decision, phase4.md).
+MAX_D_RANGE = (10.0, 33.0)
+# About twice the blur expected at D = 33. A best fit at the last value means "this or more".
+TRIAL_BLURS = DEFAULT_D_GRID[DEFAULT_D_GRID <= 140]
+
+
+@dataclass(frozen=True)
+class Thresholds:
+    """What makes a patch valid (students' decisions, phase4.md)."""
+
+    conf_min: float = CONF_MIN
+    texture_min: float = 0.0  # none, as in Phase 2: the confidence rule drops weak texture
+    D_std_rel: float = 0.05  # D may vary by this share of its mean inside a patch...
+    D_std_min: float = 0.25  # ...or by this much, whichever is larger
+
+
+# --- cameras -----------------------------------------------------------------------------------
+
+def stable_seed(*parts) -> int:
+    """The same number for the same parts in every process, unlike Python's hash()."""
+    return zlib.crc32("_".join(map(str, parts)).encode())
+
+
+def signed_defocus(depth_m, K: float, disp_focus: float) -> np.ndarray:
+    """``K * (1/depth - disp_focus)``, float32: positive in front of the focus, negative behind.
+
+    Its absolute value is ``genfocus_wrapper.depth_to_defocus`` (the map BokehNet gets). Pixels
+    without an object (depth inf) have disparity 0.
+    """
+    return (K * (1.0 / np.asarray(depth_m, dtype=np.float64) - disp_focus)).astype(np.float32)
+
+
+def random_camera(depth_m, rng: np.random.Generator, max_d_range=MAX_D_RANGE) -> dict:
+    """A random focus and blur strength for one scene.
+
+    The focus is drawn uniformly in disparity between the near and far depth (the 1st and 99th
+    percentile of the object pixels) and moved to the nearest depth in the picture, so that
+    something is always in focus. K then puts the map's largest D uniformly in ``max_d_range``.
+
+    Returns K, disp_focus, focus_m and max_D.
+    """
+    disparity = 1.0 / np.asarray(depth_m, dtype=np.float64)
+    objects = disparity[np.isfinite(depth_m)]
+    if objects.size == 0:
+        raise ValueError("the scene has no object pixels")
+    far, near = np.percentile(objects, (1, 99))
+    wanted = rng.uniform(far, near)
+    disp_focus = float(objects[np.argmin(np.abs(objects - wanted))])
+    max_d = float(rng.uniform(*max_d_range))
+    spread = float(np.abs(disparity - disp_focus).max())
+    if spread < 1e-6:
+        raise ValueError("the scene has a single depth, so no camera gives it blur")
+    return {"K": max_d / spread, "disp_focus": disp_focus, "focus_m": 1 / disp_focus,
+            "max_D": max_d}
+
+
+# --- grids and maps ----------------------------------------------------------------------------
+
+def to_grid(full, patch: int = PATCH, stride: int = STRIDE) -> np.ndarray:
+    """Mean of a full-size HxW map inside every patch."""
+    sums = np.pad(np.asarray(full, dtype=np.float64).cumsum(0).cumsum(1), ((1, 0), (1, 0)))
+    height, width = np.shape(full)
+    y = np.arange(0, height - patch + 1, stride)[:, None]
+    x = np.arange(0, width - patch + 1, stride)[None, :]
+    total = sums[y + patch, x + patch] - sums[y, x + patch] - sums[y + patch, x] + sums[y, x]
+    return total / patch**2
+
+
+def grid_std(full, patch: int = PATCH, stride: int = STRIDE) -> np.ndarray:
+    """Standard deviation of a full-size map inside every patch."""
+    full = np.asarray(full, dtype=np.float64)
+    full = full - full.mean()  # smaller numbers, smaller rounding errors
+    variance = to_grid(full**2, patch, stride) - to_grid(full, patch, stride) ** 2
+    return np.sqrt(np.maximum(variance, 0))
+
+
+def _centers(n: int, full: int, patch: int, stride: int, out: int) -> np.ndarray:
+    """Patch centres along one axis, in continuous pixels of the small map."""
+    return (patch / 2 + stride * np.arange(n)) * out / full
+
+
+def grid_to_map(grid, full: int = 1024, patch: int = PATCH, stride: int = STRIDE,
+                out: int = MAP_SIZE) -> np.ndarray:
+    """Enlarge a grid to ``out x out`` (float32), linearly between the patch centres.
+
+    Outside the outermost centres the values stay constant. ``full`` is the side of the image the
+    grid was measured on.
+    """
+    grid = np.asarray(grid, dtype=np.float64)
+    pixels = np.arange(out) + 0.5
+    rows = _centers(grid.shape[0], full, patch, stride, out)
+    columns = _centers(grid.shape[1], full, patch, stride, out)
+    wide = np.stack([np.interp(pixels, columns, row) for row in grid])
+    return np.stack([np.interp(pixels, rows, column) for column in wide.T], 1).astype(np.float32)
+
+
+def to_grid_and_back(full, patch: int = PATCH, stride: int = STRIDE,
+                     out: int = MAP_SIZE) -> np.ndarray:
+    """What the network sees of a full-size square map, e.g. r_star at test time."""
+    height, width = np.shape(full)
+    if height != width:
+        raise ValueError(f"need a square map, got {height}x{width}")
+    return grid_to_map(to_grid(full, patch, stride), width, patch, stride, out)
+
+
+def area_average(img, out: int = MAP_SIZE) -> np.ndarray:
+    """Shrink an HxW or HxWxC image to ``out x out`` by averaging blocks of pixels (float32)."""
+    img = np.asarray(img, dtype=np.float64)
+    if img.shape[0] != img.shape[1] or img.shape[0] % out:
+        raise ValueError(f"need a square image with a side divisible by {out}, got {img.shape}")
+    k = img.shape[0] // out
+    return img.reshape(out, k, out, k, *img.shape[2:]).mean(axis=(1, 3)).astype(np.float32)
+
+
+# --- which patches count -----------------------------------------------------------------------
+
+def readable(r, conf, tex, thresholds: Thresholds = Thresholds(),
+             r_limit: float = TRIAL_BLURS[-1]) -> np.ndarray:
+    """Patches whose blur could be measured."""
+    return ((np.asarray(conf) >= thresholds.conf_min) & (np.asarray(tex) >= thresholds.texture_min)
+            & (np.asarray(r) < r_limit))
+
+
+def valid_mask(r, conf, tex, D_mean, D_std, thresholds: Thresholds = Thresholds(),
+               r_limit: float = TRIAL_BLURS[-1]) -> np.ndarray:
+    """Patches that count in the loss: readable, and asked for (nearly) one D."""
+    allowed = np.maximum(thresholds.D_std_min, thresholds.D_std_rel * np.asarray(D_mean))
+    return readable(r, conf, tex, thresholds, r_limit) & (np.asarray(D_std) <= allowed)
+
+
+def fill_unreadable(r, ok) -> np.ndarray:
+    """Give each unreadable patch the reading of the nearest readable one.
+
+    The network needs a value everywhere. These patches never count in the loss themselves.
+    """
+    from scipy.ndimage import distance_transform_edt
+
+    if not np.any(ok):
+        raise ValueError("no readable patch")
+    nearest = distance_transform_edt(~np.asarray(ok), return_distances=False, return_indices=True)
+    return np.asarray(r)[tuple(nearest)]
+
+
+def center_mask(valid, full: int = 1024, patch: int = PATCH, stride: int = STRIDE,
+                out: int = MAP_SIZE) -> np.ndarray:
+    """``out x out`` bools: the 2x2 pixels around the centre of every valid patch.
+
+    With our sizes a centre falls exactly between pixels, so the 2x2 block is centred on it.
+    """
+    valid = np.asarray(valid)
+    mask = np.zeros((out, out), dtype=bool)
+    rows = np.round(_centers(valid.shape[0], full, patch, stride, out)).astype(int)
+    columns = np.round(_centers(valid.shape[1], full, patch, stride, out)).astype(int)
+    for i, j in zip(*np.nonzero(valid)):
+        mask[rows[i] - 1:rows[i] + 1, columns[j] - 1:columns[j] + 1] = True
+    return mask
+
+
+# --- collected runs ----------------------------------------------------------------------------
+
+def load_sample(folder, name: str) -> dict:
+    """One collected run: its arrays, plus "meta" (its JSON)."""
+    folder = Path(folder)
+    with np.load(folder / f"{name}.npz") as arrays:
+        sample = {key: arrays[key] for key in arrays}
+    return {**sample, "meta": json.loads((folder / f"{name}.json").read_text(encoding="utf-8"))}
+
+
+def sample_masks(sample: dict, thresholds: Thresholds = Thresholds()) -> tuple:
+    """(readable, valid) grids of a collected run."""
+    r, conf, tex = sample["r_grid"], sample["conf_grid"], sample["tex_grid"]
+    limit = sample["meta"]["r_limit"]
+    return (readable(r, conf, tex, thresholds, limit),
+            valid_mask(r, conf, tex, sample["D_mean_grid"], sample["D_std_grid"], thresholds,
+                       limit))
+
+
+class CorrectionDataset:
+    """The collected runs of one side of the split, for a torch DataLoader.
+
+    Item i is (r_256, aif_256, D_256, mask_256): float32 tensors of shapes (1, 256, 256),
+    (3, 256, 256) and (1, 256, 256), and a bool tensor (1, 256, 256) that is True at the centres
+    of valid patches. r is in px, D in Genfocus units, the image is sRGB in [0, 1].
+
+    Runs without a valid patch are left out (their names are in ``skipped``).
+    """
+
+    def __init__(self, folder, split: str, thresholds: Thresholds = Thresholds()):
+        if split not in ("train", "val"):
+            raise ValueError(f"split must be train or val, got {split!r}")
+        self.names, self.skipped, self.items, self.n_valid = [], [], [], 0
+        # The JSON is written last, so a run that has one is complete.
+        for path in sorted(Path(folder).glob("train_*.json")):
+            if json.loads(path.read_text(encoding="utf-8"))["split"] != split:
+                continue
+            sample = load_sample(folder, path.stem)
+            ok, valid = sample_masks(sample, thresholds)
+            if not valid.any():
+                self.skipped.append(path.stem)
+                continue
+            geometry = [sample["meta"][key] for key in ("image_px", "patch", "stride")]
+            r = grid_to_map(fill_unreadable(sample["r_grid"], ok), *geometry)
+            self.names.append(path.stem)
+            self.n_valid += int(valid.sum())
+            self.items.append((r[None], sample["aif_256"], sample["D_256"][None],
+                               center_mask(valid, *geometry)[None]))
+
+    def __len__(self):
+        return len(self.items)
+
+    def __getitem__(self, index):
+        import torch
+
+        return tuple(torch.from_numpy(array) for array in self.items[index])
