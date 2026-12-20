@@ -130,8 +130,8 @@ def once(tmp_path, monkeypatch, sharp, r_true):
                         lambda a, b, c: cl.measure_planes(a, b, c, GRID))
     calls = []
 
-    def fake_render(aif, defocus, seed, steps):
-        calls.append(seed)
+    def fake_render(aif, defocus, seed, steps, tiled):
+        calls.append((seed, tiled))
         results = {}
         for method, D in defocus.items():
             r = [float(CURVE.predict(np.median(D[y0:y1, x0:x1]))) for x0, y0, x1, y1 in BOXES]
@@ -148,7 +148,7 @@ def once(tmp_path, monkeypatch, sharp, r_true):
 def test_script_end_to_end_and_reuse(once, capsys):
     module, args, calls, tmp_path = once
     rows = module.main([*args, "--seed", "2"])
-    assert calls == [2]
+    assert calls == [(2, True)]
     for i in (0, 2, 3):  # the strongly blurred planes
         assert abs(rows[i]["r_A"] - rows[i]["r_star"]) < 1.0
         assert abs(rows[i]["r_none"] - rows[i]["r_star"]) > 1.5
@@ -161,10 +161,18 @@ def test_script_end_to_end_and_reuse(once, capsys):
     assert "r_none" in capsys.readouterr().out
 
     again = module.main([*args, "--seed", "2", "--reuse"])
-    assert calls == [2]  # the model did not run again
+    assert calls == [(2, True)]  # the model did not run again
     for before, after in zip(rows, again):
         assert after["r_A"] == pytest.approx(before["r_A"], abs=1e-3)
         assert after["r_none"] == pytest.approx(before["r_none"], abs=1e-3)
+
+
+def test_untiled_runs_are_kept_apart(once):
+    module, args, calls, tmp_path = once
+    module.main([*args, "--untiled"])
+    assert calls == [(0, False)]
+    out_dir = tmp_path / "runs" / "texture_fake_f1.5_N1.8_s0_untiled"
+    assert json.loads((out_dir / "run.json").read_text())["tiled"] is False
 
 
 def test_script_refuses_bad_input_before_the_model(once):

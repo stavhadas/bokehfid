@@ -12,6 +12,8 @@ Writes reports/figures/phase3_once.png and, in runs/phase3/once/<scene>_<config>
     table.csv                 one row per plane (the printed table)
     readings.csv              one row per patch and image
     run.json                  all inputs and the git commit
+--untiled denoises the image in one piece instead of 512 px tiles. A diagnostic only: curve c was
+measured on tiled runs, so this does not score Correction A. Its folder and figure get "_untiled".
 --reuse measures and draws again from the saved outputs and maps, without running the model.
 """
 import argparse
@@ -46,12 +48,13 @@ COLORS = ("#f07030", "#2a7de1", "#00b894")
 CROP_PX = 180
 
 
-def render(aif, defocus: dict, seed: int, steps: int) -> dict:
+def render(aif, defocus: dict, seed: int, steps: int, tiled: bool) -> dict:
     """Method -> (BokehNet's output, info). Loads the model once; torch is imported only here."""
     from bokehfid.genfocus_wrapper import load_pipeline, run_bokeh
 
     pipe = load_pipeline()
-    return {name: run_bokeh(pipe, aif, D, seed=seed, steps=steps, tiled=True, return_info=True)
+    return {name: run_bokeh(pipe, aif, D, seed=seed, steps=steps, tiled=tiled,
+                            return_info=True)
             for name, D in defocus.items()}
 
 
@@ -122,11 +125,16 @@ def main(argv=None):
     parser.add_argument("--config", required=True, help="a lens setting, e.g. f1.5_N1.8")
     parser.add_argument("--seed", type=int, default=0, help="BokehNet's noise seed")
     parser.add_argument("--steps", type=int, default=28)
+    parser.add_argument("--untiled", action="store_true",
+                        help="diagnostic: denoise in one piece, without tiles")
     parser.add_argument("--reuse", action="store_true", help="use the saved outputs, no model")
     parser.add_argument("--out-root", type=Path, default=REPO_ROOT / "runs" / "phase3" / "once")
     parser.add_argument("--figure", type=Path,
-                        default=REPO_ROOT / "reports" / "figures" / "phase3_once.png")
+                        help="default: reports/figures/phase3_once[_untiled].png")
     args = parser.parse_args(argv)
+    suffix = "_untiled" if args.untiled else ""
+    if args.figure is None:
+        args.figure = REPO_ROOT / "reports" / "figures" / f"phase3_once{suffix}.png"
 
     # Everything that can fail is loaded and checked before the slow model load.
     scene = load_scene(args.scene)
@@ -138,7 +146,7 @@ def main(argv=None):
         parser.error(f"unknown config {args.config!r}; this scene has: {', '.join(configs)}")
     config = configs[args.config]
     gt_lin, sharp_exr = scene["gt"](args.config), load_exr(scene["dir"] / "aif.exr")
-    name = f"{scene['dir'].name}_{args.config}_s{args.seed}"
+    name = f"{scene['dir'].name}_{args.config}_s{args.seed}{suffix}"
     out_dir = args.out_root / name
     patches = plane_patches(meta)
 
@@ -158,13 +166,14 @@ def main(argv=None):
         out_dir.mkdir(parents=True, exist_ok=True)
         np.savez_compressed(out_dir / "maps.npz", r_star=r_star,
                             **{f"D_{m}": D for m, D in defocus.items()})
-        results = render(scene["aif"], defocus, args.seed, args.steps)
+        results = render(scene["aif"], defocus, args.seed, args.steps,
+                         tiled=not args.untiled)
         outputs = {m: out for m, (out, _) in results.items()}
         for method, out in outputs.items():
             save_png(out_dir / f"out_{method}.png", out)
         save_run_meta(out_dir / "run.json", {
             "scene": scene["dir"].name, "config": config, "seed": args.seed, "steps": args.steps,
-            "tiled": True, "methods": METHODS, "curve": CURVE.relative_to(REPO_ROOT),
+            "tiled": not args.untiled, "methods": METHODS, "curve": CURVE.relative_to(REPO_ROOT),
             "conf_min": CONF_MIN, "info": {m: info for m, (_, info) in results.items()}})
 
     # Each image is compared with the sharp image it was made from: Blender's render with the
@@ -179,7 +188,8 @@ def main(argv=None):
 
     images = {"GT": np.clip(linear_to_srgb(np.clip(gt_lin, 0, 1)), 0, 1), **outputs}
     figure = draw(images, rows, meta, f"{scene['dir'].name}: focus {config['focus_m']:g} m, "
-                                      f"f/{config['N']:g}, seed {args.seed}")
+                                      f"f/{config['N']:g}, seed {args.seed}"
+                                      + (", UNTILED" if args.untiled else ""))
     args.figure.parent.mkdir(parents=True, exist_ok=True)
     figure.savefig(args.figure, dpi=130)
     plt.close(figure)

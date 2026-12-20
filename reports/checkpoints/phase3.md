@@ -1,6 +1,6 @@
 # Checkpoint 3
 
-**Status: Steps 1 and 2 done. For Step 1, the answers were drafted by Claude at the students' request, and the
+**Status: Steps 1 and 2 done, Step 3 in progress. For Step 1, the answers were drafted by Claude at the students' request, and the
 students confirmed all four choices (see "Decisions" at the end).**
 
 ## Step 1: thinking through the inversion
@@ -205,6 +205,15 @@ Reproduce: `python scripts/reports/phase3_step1_inversion.py` (no GPU; calibrati
 Tests pass on the laptop, except `tests/test_wrapper_cpu.py`, which needs torch and was not run.
 The laptop's OpenCV can't read EXR files, so run Step 3 on the cluster.
 
+## Step 3: one closed-loop example (in progress)
+
+Report, updated as we go: [phase3_closed_loop_once.md](../experiments/phase3_closed_loop_once.md).
+
+- Blender matches r\* on all five planes, so the setup is right.
+- Median error: 7.7 px without correction, 6.8 px with A. A fixes the most blurred plane. Two planes
+  stay sharp (dead zone), and two get far too little blur at D = 10–13.
+- Suspected cause: tiled denoising. An untiled diagnostic comes before Step 4.
+
 ## Decisions we made
 
 Confirmed by the students on 2026-12-20, before any closed-loop result:
@@ -215,3 +224,6 @@ Confirmed by the students on 2026-12-20, before any closed-loop result:
 | Q2 Unreachable r\* | above g(100): D = 100; below g(0) = 2.2 px: D = 0 |
 | Q3 Dead zone | curve **c**, with (D = 0, r = 2.2 px) as first point |
 | Q4 Curve type | isotonic |
+
+- 2026-12-20: run `texture_00` once **untiled** before Step 4, as a diagnostic only. This is an
+  exception to the rule "untiled only for the Phase 2 comparison". Measured runs stay tiled.
