@@ -47,6 +47,9 @@ SHAPE = (1024, 1024)
 # so grid maps stop at 40 (r about 80 px). Levels 50-100 are measured with constant maps.
 GRID_LEVELS = [level for level in PROBE_LEVELS if level <= 40]
 CONST_LEVELS = [level for level in PROBE_LEVELS if level > 40]
+# Untiled runs blur more (about 1.2 x 2D at D = 30-65), so D = 100 may exceed the ruler's usual
+# 220 px. Their constant maps are measured with trial diameters up to 340 px.
+UNTILED_CONST_D_GRID = np.concatenate([DEFAULT_D_GRID, np.arange(224, 344, 4.0)])
 UNMEASURED = "unmeasured: error minimum at the end of the trial range"
 
 
@@ -238,8 +241,11 @@ def run_id(scene: str, map_type: str, seed: int, tiled: bool = True, shuffle: in
     return name if tiled else name + "_untiled"
 
 
-def sweep_plan() -> list[dict]:
+def sweep_plan(tiled: bool = True) -> list[dict]:
     """Every run of the Phase 2 sweep, in a fixed order (see phase2.md, Step 4).
+
+    ``tiled=False`` is the untiled sweep of Phase 3: the same grid and constant maps and seeds,
+    without the tiling check (40 runs).
 
     - grid: 4 cards x 2 shuffles x 3 seeds, levels 0-40;
     - const: 4 cards x (50, 65, 80, 100) x seed 0;
@@ -261,14 +267,16 @@ def sweep_plan() -> list[dict]:
     for scene in SWEEP_CARDS:
         for shuffle in range(N_SHUFFLES):
             for seed in SWEEP_SEEDS:
-                add("grid", scene, "grid", seed, shuffle=shuffle)
+                add("grid", scene, "grid", seed, tiled, shuffle=shuffle)
     for scene in SWEEP_CARDS:
         for level in CONST_LEVELS:
-            add("const", scene, "const", 0, level=float(level))
+            add("const", scene, "const", 0, tiled, level=float(level))
+    if not tiled:
+        return list(runs.values())
     for scene in TILING_CARDS:
         for level in TILING_LEVELS:
-            for tiled in (True, False):
-                add("tiling", scene, "const", 0, tiled=tiled, level=float(level))
+            for with_tiles in (True, False):
+                add("tiling", scene, "const", 0, tiled=with_tiles, level=float(level))
     return list(runs.values())
 
 
@@ -307,15 +315,15 @@ def run_done(run_dir) -> bool:
     return (Path(run_dir) / "run.json").is_file()
 
 
-def collect_samples(sweep_dir, out_csv) -> int:
+def collect_samples(sweep_dir, out_csv, plan=None) -> int:
     """Rebuild the sweep's samples.csv from the finished runs' own CSVs, in plan order.
 
     Rebuilding (rather than appending) means a run killed half-way never leaves partial or
-    duplicate rows. Returns the number of rows written.
+    duplicate rows. ``plan`` defaults to the tiled sweep. Returns the number of rows written.
     """
     sweep_dir = Path(sweep_dir)
     rows = []
-    for run in sweep_plan():
+    for run in sweep_plan() if plan is None else plan:
         run_dir = sweep_dir / run["run_id"]
         if not run_done(run_dir):
             continue

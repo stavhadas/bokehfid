@@ -73,19 +73,19 @@ def patch_map(run, path, title, tiles):
     axes[1].imshow(np.full((1024, 1024), np.nan))
     part = run["readings"][run["readings"].image == "A"]
     wanted = run["table"].set_index("plane").r_star
-    cmap = plt.get_cmap("RdYlGn")
+    cmap = plt.get_cmap("RdYlBu")  # share 0 to 2: red, pale at 1 (as wanted), blue
     for r in part.itertuples():
         x0, y0, x1, y1 = r.box
         share = r.r / wanted[r.plane]
         axes[1].add_patch(plt.Rectangle((x0, y0), x1 - x0, y1 - y0, ec="white", lw=0.8,
-                                        fc=cmap(min(share, 1.0)) if r.used else "0.85"))
+                                        fc=cmap(min(share / 2, 1.0)) if r.used else "0.85"))
         axes[1].text((x0 + x1) / 2, (y0 + y1) / 2, f"{r.r:.0f}" if r.used else "–",
                      ha="center", va="center", fontsize=8)
     for row in run["table"].itertuples():
         boxes = np.array(list(part[part.plane == row.plane].box))
         axes[1].text(boxes[:, 0].min(), boxes[:, 1].min() - 8,
                      f"plane {row.plane}: want {row.r_star:.0f}", fontsize=9)
-    axes[1].set_title("what we got: blur per patch, px (green = as wanted, red = too little)")
+    axes[1].set_title("what we got: blur per patch, px\n(pale = as wanted, red = too little, blue = too much)")
     for ax in axes:
         ax.set(xlim=(0, 1024), ylim=(1024, 0), xticks=[], yticks=[], aspect="equal")
         if tiles:

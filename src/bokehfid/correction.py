@@ -18,7 +18,7 @@ def correct_none(r_star) -> np.ndarray:
 def correct_A(r_star, curve: ResponseCurve) -> np.ndarray:
     """Correction A: ask for the D whose measured response is r_star.
 
-    ``curve`` is the texture curve chosen in Phase 3 Step 1:
-    reports/response/response_texture_c.json.
+    ``curve`` is option c of the texture curve (Phase 3 Step 1), measured with the same tiling as
+    the run it corrects: response_texture_untiled_c.json for untiled runs.
     """
     return invert_response(curve, r_star).astype(np.float32)

@@ -68,8 +68,10 @@ When the user says "Checkpoint N":
 - Data groups never mix: `data/scenes/calib` (Phases 1–3), `data/scenes/train` (Phase 4, split by
   scene into train/val), `data/scenes/test` (**locked until Phase 5**; never tune on it, and don't
   open it without `UNLOCK_TEST=True`).
-- Every measured run uses tiled denoising (`tiled=True`, the upstream default at 1024 px);
-  untiled only for the explicit tiling comparison in Phase 2.
+- From Phase 3 Step 4 on, every measured run is **untiled** (`tiled=False`), and Correction A uses the
+  untiled curve. Decided 2026-12-20: with tiles, a region's blur also depends on what else is in
+  its 512 px tile (`reports/experiments/phase3_closed_loop_once.md`). Phase 2's results and curve
+  are tiled (the upstream default at 1024 px). Tiled runs now serve only as a reference.
 - Seeds default to `{0, 1, 2}`. Every run writes a JSON with all its inputs and the git commit.
 - `third_party/Genfocus/` is never edited. Upstream scripts run from that folder (LoRA path `"."`).
 - Logic lives in `src/bokehfid/`. Notebooks only display.

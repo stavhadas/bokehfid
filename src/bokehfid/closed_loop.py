@@ -102,3 +102,53 @@ def pick_insets(rows) -> list[tuple[str, dict]]:
     if behind:
         picked.append(("far behind", max(behind, key=lambda row: row["depth"])))
     return picked
+
+
+# --- all calibration scenes (Step 4) ---
+
+LOOP_COLUMNS = ("scene", "kind", "config", "method", "object", "patch_x", "patch_y", "depth",
+                "side", "r_star", "D", "r", "r_gt", "confidence")
+
+
+def plane_medians(df):
+    """One row per plane, lens setting and method, from closed_loop.csv's texture patches.
+
+    Patches of one plane share a texture, a depth and an image, so they are not independent: the
+    plane is the unit that counts. r and r_gt are medians over the usable patches (NaN if none).
+    """
+    texture = df[df.kind == "texture"]
+    keys = ["scene", "config", "object", "side", "method"]
+    return texture.groupby(keys, as_index=False).agg(
+        depth=("depth", "first"), r_star=("r_star", "median"), D=("D", "median"),
+        r=("r", "median"), r_gt=("r_gt", "median"), n=("r", "count"))
+
+
+def error_table(planes, by=None, min_relative_px: float = 4.0):
+    """Errors against r_star per method, over the planes every method could measure.
+
+    Args:
+        planes: from :func:`plane_medians`.
+        by: optional column to split on, e.g. "side".
+        min_relative_px: relative errors use only planes with at least this r_star. Nearly sharp
+            planes would give huge percentages for errors of a pixel or two.
+
+    Columns: n (planes), median_abs and mean_abs (px), bias (mean signed error, px),
+    median_rel (median of |r - r*| / r*).
+    """
+    keys = ["scene", "config", "object"]
+    wide = planes.pivot(index=keys, columns="method", values="r")
+    complete = wide.dropna().index
+    kept = planes.set_index(keys).loc[complete].reset_index()
+    kept = kept.assign(error=kept.r - kept.r_star)
+
+    def stats(group):
+        size = group.error.abs()
+        big = group.r_star >= min_relative_px
+        return {"n": len(group), "median_abs": size.median(), "mean_abs": size.mean(),
+                "bias": group.error.mean(), "median_rel": (size[big] / group.r_star[big]).median()}
+
+    import pandas as pd
+
+    names = ([by] if by else []) + ["method"]
+    return pd.DataFrame([{**dict(zip(names, key)), **stats(group)}
+                         for key, group in kept.groupby(names, sort=True)])

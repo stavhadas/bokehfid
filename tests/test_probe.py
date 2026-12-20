@@ -293,3 +293,13 @@ def test_sweep_rows_and_collect(tmp_path):
     assert lines[0] == ",".join(SWEEP_COLUMNS)
     assert lines[1].startswith(plan[0]["run_id"])  # plan order
     assert ",16.5000," in lines[1] and ",,0.9000," in lines[2]  # empty r for unmeasured
+
+
+def test_untiled_sweep_plan():
+    from bokehfid.probe import sweep_plan
+
+    plan, tiled = sweep_plan(tiled=False), sweep_plan()
+    assert len(plan) == 40 and not any(run["tiled"] for run in plan)
+    strip = lambda runs: {(r["scene"], r["map_type"], r["seed"], r["shuffle"], r["level"])  # noqa: E731
+                          for r in runs if set(r["parts"]) & {"grid", "const"}}
+    assert strip(plan) == strip(tiled)  # the same maps and seeds as Phase 2

@@ -3,18 +3,21 @@
 Phase 3, Step 3 · first run 2026-12-20 · scene `texture_00`, focus 1.5 m, f/1.8, seed 0 · data in
 `runs/phase3/once/` · figures made by `scripts/reports/phase3_once_figures.py`.
 
-**Status: tiled run analysed; untiled diagnostic waiting to run.** We update this report as results
-come in, before going on to Step 4.
+**Status: complete. Decision (2026-12-20): switch to untiled, without the confirmation runs of
+section 6. The sweep, the curve and Step 4 are run untiled.**
 
-## Summary so far
+## Summary
 
 - **The setup is right.** Blender's blur matches the blur we wanted on all five planes, to 0.1 px.
-- **Correction A fixes one plane of five,** the most blurred one: 29.8 → 37.7 px, where 36.2 was
-  wanted.
-- **Two planes stay sharp** with or without A. They ask for D < 8, the dead zone we already knew.
-- **Two planes get far too little blur at D = 10–13,** where the Phase 2 curve looked reliable.
-  This is new. The blur depends on more than the D of the pixel.
-- **Our suspect is tiling,** which makes BokehNet see the image in 512 px pieces. Not proven yet.
+- **With tiles (the default), BokehNet mostly ignores the map here.** Correction A fixes one plane
+  of five. Two stay sharp, and two get far too little blur at D = 10–13, where the Phase 2 curve
+  looked reliable.
+- **Tiling is the cause in this scene.** Without tiles, from the same maps, plane 4 goes from 2.9 to
+  21.3 px (23.0 wanted). Both checks we fixed before the run are met.
+- **Removing the tiles helps more than Correction A does.** Mean error: tiled 9.2 px, tiled with A
+  7.2 px, untiled without any correction 3.0 px.
+- **This touches the whole project.** Correction A needs the blur to depend on D. With tiles, it also
+  depends on what else is in the tile.
 
 ## 1. What we ran
 
@@ -106,15 +109,66 @@ python scripts/closed_loop_once.py --scene data/scenes/calib/texture_00 --config
 
 ### Results (untiled)
 
-Waiting for the run.
+Same scene, seed and maps (checked: identical). Only the tiling changed.
 
-## 6. After that
+| Plane | r\* | No correction: tiled → untiled (D) | Correction A: tiled → untiled (D) |
+| --- | --- | --- | --- |
+| 0 | 36.2 | 29.8 → 41.0 (18.1) | 37.7 → 50.5 (20.8) |
+| 1 | 5.3 | 2.2 → 2.2 (2.6) | 2.3 → 2.2 (2.6) |
+| 2 | 10.9 | 2.2 → 8.1 (5.4) | 2.2 → 11.8 (6.6) |
+| 3 | 19.4 | 11.7 → 16.8 (9.7) | 12.6 → 20.5 (10.9) |
+| 4 | 23.0 | 2.9 → 21.3 (11.5) | 7.1 → 25.2 (12.9) |
 
-- **If tiling is the cause,** we have a decision to make before Step 4: keep tiled runs and report
-  this as a limit of the default mode, or switch to untiled. Untiled is twice as fast, but the
-  curve would have to be measured again (about 1 hour), and upstream warns of artifacts at our
-  image size.
-- **If it isn't,** we look at texture next: the same map on a different plane texture.
-- **Either way, Step 4** (4 scenes, 6 lens settings) shows how common the problem is.
-- **For Phase 4:** A looks at one pixel at a time. If the surroundings matter this much, Correction
-  B, which sees them, has a clear job.
+**Both checks say tiling is the cause:**
+
+| Check (no correction) | Needed | Got |
+| --- | --- | --- |
+| Plane 4 | about 15 px or more | 21.3 px |
+| Plane 3, left / middle / right | about equal | 16.9 / 16.6 / 16.7 px (tiled: 13.4 / 11.7 / 10.8) |
+
+![Untiled: requested D and measured blur per patch](../figures/phase3_once/patches_untiled.png)
+
+| Error against r\*, 5 planes | Tiled, none | Tiled, A | Untiled, none | Untiled, A (tiled curve) |
+| --- | --- | --- | --- | --- |
+| median size | 7.7 px | 6.8 px | 2.7 px | 2.2 px |
+| mean size | 9.2 px | 7.2 px | 3.0 px | 4.3 px |
+| bias | −9.2 px | −6.6 px | −1.1 px | +3.1 px |
+
+**What else we see:**
+- **Plane 4's texture is not the problem.** The same texture blurs well without tiles.
+- **Plane 1 still stays sharp** (D = 2.6). A dead zone remains, but it seems to be smaller: plane 2 now
+  blurs at D = 5.4.
+- **Untiled BokehNet has its own error, and it changes with D.** r / 2D rises from 0.75 at D = 5.4 to
+  1.13 at D = 18 and 1.22 at D = 21: too little blur at small D, too much at large D.
+- **That error looks correctable.** Sorted by D, the blurs of the five planes rise steadily:
+
+  | D | 2.6 | 5.4 | 6.6 | 9.7 | 10.9 | 11.5 | 12.9 | 18.1 | 20.8 |
+  | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+  | r (px) | 2.2 | 8.1 | 11.8 | 16.8 | 20.5 | 21.3 | 25.2 | 41.0 | 50.5 |
+
+- **Correction A as it is doesn't fit here,** as expected. It was built for under-blur, so it pushes
+  plane 0 from 41.0 to 50.5 px.
+- **No visible artifacts** in either untiled output. Upstream warns about them near 1000 px, so we
+  should keep looking.
+
+**What stays open.** We showed *that* tiling causes the missing blur, not exactly *how*. "The lowest D
+in the tile counts as in focus" is still a guess. It is also one scene, one lens and one seed.
+
+## 6. The decision before Step 4: tiled or untiled?
+
+| | For | Against |
+| --- | --- | --- |
+| **Keep tiled** | the default, so what users get; the curve exists | blur is not a function of D, so A has little to invert; results depend on where objects fall in the tiles |
+| **Switch to untiled** | blur follows D, which A and B both need; 2× faster (57 against 116 s per run) | not the default at our size; the sweep must be repeated (40 runs, about 1 hour); possible artifacts in other images |
+
+**Recommendation: switch to untiled, after a short confirmation.**
+
+1. **Confirm on more scenes first** (about 30 minutes): the 4 texture scenes, 2 lens settings, no
+   correction, tiled and untiled, seed 0 (16 runs). Two of them are already done.
+2. **If it holds,** repeat the Phase 2 sweep untiled, fit a new curve, and choose its dead-zone
+   option again.
+3. **Then run Step 4** untiled, and keep "tiled, no correction" as a reference: it is what
+   Genfocus does by default.
+
+Tiled then isn't lost work. "The default tiling breaks the link between the map and the blur" becomes
+one of the project's findings.

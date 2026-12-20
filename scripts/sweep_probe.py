@@ -7,6 +7,8 @@ Needs a GPU. Run from the repository root (normally through jobs/sweep_phase2.sh
 The plan (probe.sweep_plan, phase2.md Step 4) is texture only: grid maps 0-40 on 4 cards x 2
 shuffles x 3 seeds, constant maps 50-100 on 4 cards, and the tiling check (constant 10, 30, 65 on
 2 cards, tiled and untiled).
+--untiled runs the Phase 3 version instead: the same grid and constant maps, all untiled (40 runs),
+into runs/phase3/sweep_untiled/ and runs/phase3/samples_untiled.csv.
 
 Each run writes runs/phase2/sweep/<run_id>/: output.png, overlay.png, samples.csv, details.npz
 (the ruler's error curves) and run.json, which is written last and marks the run as done. A
@@ -30,6 +32,7 @@ import numpy as np  # noqa: E402
 from bokehfid.io import save_png, save_run_meta, srgb_to_linear  # noqa: E402
 from bokehfid.maps import overlay_numbers  # noqa: E402
 from bokehfid.probe import (  # noqa: E402
+    UNTILED_CONST_D_GRID,
     build_probe,
     collect_samples,
     execute,
@@ -67,7 +70,9 @@ def do_run(pipe, run: dict, sweep_dir: Path, scene_root: Path, steps: int) -> di
     out, info = execute(pipe, aif, probe["map"], run["seed"], steps, tiled=run["tiled"])
     save_png(run_dir / "output.png", out)
 
-    rows, details = measure_probe(srgb_to_linear(aif), srgb_to_linear(out), probe, details=True)
+    rows, details = measure_probe(srgb_to_linear(aif), srgb_to_linear(out), probe, details=True,
+                                  d_grid=None if run["tiled"] or run["map_type"] != "const"
+                                  else UNTILED_CONST_D_GRID)
     overlay = overlay_numbers(out, region_marks(probe), [row["D"] for row in rows],
                               [row["r"] for row in rows])
     save_png(run_dir / "overlay.png", overlay / 255.0)
@@ -116,11 +121,16 @@ def main():
     parser.add_argument("--limit", type=int, help="stop after this many new runs")
     parser.add_argument("--steps", type=int, default=28)
     parser.add_argument("--scene-root", type=Path, default=SCENE_ROOT)
-    parser.add_argument("--sweep-dir", type=Path, default=SWEEP_DIR)
-    parser.add_argument("--samples", type=Path, default=SAMPLES_CSV)
+    parser.add_argument("--untiled", action="store_true", help="the untiled sweep (Phase 3)")
+    parser.add_argument("--sweep-dir", type=Path)
+    parser.add_argument("--samples", type=Path)
     args = parser.parse_args()
+    phase3 = REPO_ROOT / "runs" / "phase3"
+    args.sweep_dir = args.sweep_dir or (phase3 / "sweep_untiled" if args.untiled else SWEEP_DIR)
+    args.samples = args.samples or (phase3 / "samples_untiled.csv" if args.untiled
+                                    else SAMPLES_CSV)
 
-    plan = sweep_plan()
+    full_plan = plan = sweep_plan(tiled=not args.untiled)
     if args.only:
         plan = [run for run in plan if set(run["parts"]) & set(args.only)]
     open_runs = [run for run in plan if not run_done(args.sweep_dir / run["run_id"])]
@@ -159,7 +169,7 @@ def main():
             failed.append(run["run_id"])
             continue
         seconds.append(time.perf_counter() - t0)
-        rows = collect_samples(args.sweep_dir, args.samples)
+        rows = collect_samples(args.sweep_dir, args.samples, full_plan)
         left = (len(todo) - k) * float(np.mean(seconds))
         print(f"  {info['measured']}/{info['regions']} regions measured; run_bokeh "
               f"{info['seconds']:.0f} s, whole run {seconds[-1]:.0f} s, peak "

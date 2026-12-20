@@ -1,6 +1,6 @@
 # Checkpoint 3
 
-**Status: Steps 1 and 2 done, Step 3 in progress. For Step 1, the answers were drafted by Claude at the students' request, and the
+**Status: Steps 1–3 done; untiled sweep, new curve and Step 4 ready to run. For Step 1, the answers were drafted by Claude at the students' request, and the
 students confirmed all four choices (see "Decisions" at the end).**
 
 ## Step 1: thinking through the inversion
@@ -205,14 +205,37 @@ Reproduce: `python scripts/reports/phase3_step1_inversion.py` (no GPU; calibrati
 Tests pass on the laptop, except `tests/test_wrapper_cpu.py`, which needs torch and was not run.
 The laptop's OpenCV can't read EXR files, so run Step 3 on the cluster.
 
-## Step 3: one closed-loop example (in progress)
+## Step 3: one closed-loop example
 
 Report, updated as we go: [phase3_closed_loop_once.md](../experiments/phase3_closed_loop_once.md).
 
 - Blender matches r\* on all five planes, so the setup is right.
 - Median error: 7.7 px without correction, 6.8 px with A. A fixes the most blurred plane. Two planes
   stay sharp (dead zone), and two get far too little blur at D = 10–13.
-- Suspected cause: tiled denoising. An untiled diagnostic comes before Step 4.
+- **Cause: tiled denoising** (both checks fixed before the untiled run are met). Untiled, with the
+  same maps, the mean error without correction is 3.0 px, against 9.2 px tiled and 7.2 px tiled
+  with A.
+- **Decided: switch to untiled** (see "Decisions").
+
+## Step 4: untiled sweep, new curve, closed loop on all calibration scenes (to run)
+
+One job, `jobs/phase3_untiled.sh`, in three stages. It can be stopped and restarted.
+
+| Stage | What | Runs |
+| --- | --- | --- |
+| sweep | the Phase 2 sweep again, untiled: same cards, maps and seeds | 40 |
+| fit | the same fit, on untiled readings | – |
+| loop | 4 texture scenes × 6 lens settings, without correction and with A, untiled | 48 |
+| | `points_00`, without correction and with A, untiled | 2 |
+| | reference: the 4 texture scenes × 6 settings, no correction, **tiled** (Genfocus's default) | 24 |
+
+- **One change to the ruler:** constant maps are measured with trial blurs up to 340 px instead of
+  220 px, because untiled blur at D = 100 may exceed 220 px.
+- **How we compare:** one value per plane and lens setting (the median of its patches), on the planes
+  that every method could measure.
+- **What would make A a success,** fixed before the run: a smaller median error than untiled BokehNet
+  without correction, and a bias closer to zero.
+- As in Step 3, this is a check on calibration scenes. The honest test is Phase 5.
 
 ## Decisions we made
 
@@ -227,3 +250,8 @@ Confirmed by the students on 2026-12-20, before any closed-loop result:
 
 - 2026-12-20: run `texture_00` once **untiled** before Step 4, as a diagnostic only. This is an
   exception to the rule "untiled only for the Phase 2 comparison". Measured runs stay tiled.
+- 2026-12-20: **switch to untiled** for the curve, both corrections and the final evaluation,
+  without a confirmation run on more scenes first. The sweep and fit are repeated untiled.
+- The choices made earlier stay fixed for the new curve, before we see it: confidence ≥ 0.7, no
+  texture-energy filter, midpoint, clipping, curve c, isotonic. `NAIVE_UNITS` stays "radius", because it
+  comes from BokehMe's definition and not from our data.
