@@ -9,10 +9,12 @@ description = "Measuring and correcting BokehNet's defocus response"
 readme = "README.md"
 requires-python = ">=3.12"
 # torch is installed separately: the CUDA build depends on the cluster.
-dependencies = ["matplotlib", "numpy", "pandas", "pillow", "scikit-learn", "scipy"]
+dependencies = ["matplotlib", "numpy", "pandas", "pillow", "scikit-image", "scikit-learn", "scipy"]
 
 [project.optional-dependencies]
 dev = ["pytest"]
+# Phase 5 image similarity (needs torch too)
+eval = ["lpips"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

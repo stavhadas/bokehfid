@@ -37,15 +37,19 @@ POINT_LEVELS = [level for level in PROBE_LEVELS if level <= 40]
 GRID_MARGIN_PX = 120
 
 
-def check_not_test(scene_dir) -> Path:
-    """The resolved scene folder; refuses the test scenes, which are locked until Phase 5."""
+def check_not_test(scene_dir, unlock_test: bool = False) -> Path:
+    """The resolved scene folder; refuses the test scenes, which are locked until Phase 5.
+
+    ``unlock_test`` is only for Phase 5's evaluation (``evaluation.ensure_unlocked`` checks that the
+    protocol is committed first); nothing else should pass it.
+    """
     scene_dir = Path(scene_dir).resolve()
-    if scene_dir == LOCKED_TEST_DIR or LOCKED_TEST_DIR in scene_dir.parents:
+    if not unlock_test and (scene_dir == LOCKED_TEST_DIR or LOCKED_TEST_DIR in scene_dir.parents):
         raise ValueError(f"{scene_dir}: the test scenes are locked until Phase 5")
     return scene_dir
 
 
-def load_scene(scene_dir, with_depth: bool = True) -> dict:
+def load_scene(scene_dir, with_depth: bool = True, unlock_test: bool = False) -> dict:
     """A rendered scene. Refuses the locked test scenes.
 
     Returns a dict:
@@ -59,7 +63,7 @@ def load_scene(scene_dir, with_depth: bool = True) -> dict:
             ``with_depth=False``, for probe runs, where depth plays no role.
         gt: function, config name -> Blender's render with that lens, linear float (EXR).
     """
-    scene_dir = check_not_test(scene_dir)
+    scene_dir = check_not_test(scene_dir, unlock_test)
     meta = json.loads((scene_dir / "meta.json").read_text(encoding="utf-8"))
     camera = meta["camera"]
     aif = load_image_float(scene_dir / "aif.png")

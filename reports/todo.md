@@ -291,10 +291,10 @@ Code written and tested on a CPU with made-up scenes: `src/bokehfid/metrics.py`,
 `scripts/evaluate_once.py`, `scripts/evaluate.py`, `scripts/summarize_phase5.py`, `jobs/eval_phase5.sh`. The GPU parts
 (`evaluate_once.py`, the runs) have **not** run yet. Protocol draft: [phase5.md](checkpoints/phase5.md).
 
-- [ ] **You:** read [phase5.md](checkpoints/phase5.md), change what you disagree with, answer its three open items, then
-      commit and push it. The scripts refuse to open `data/scenes/test` until it is committed and unchanged.
-- [ ] **You:** `reports/response/tile_model.json` is untracked. Commit it (the tiled methods read it from there).
-- [ ] Commit and push the Phase 5 code (the jobs' `git pull` needs it).
+- [x] **You:** read [phase5.md](checkpoints/phase5.md), change what you disagree with (its three open items now have defaults), then
+      commit and push it. Committed 22 December; the lens names are still checked on the cluster below. The scripts refuse to open `data/scenes/test` until it is committed and unchanged.
+- [x] `reports/response/tile_model.json` is committed (the tiled methods read it from there).
+- [x] Commit and push the Phase 5 code (the jobs' `git pull` needs it).
 - [ ] **Cluster check, no test images opened** (lens names must match the protocol; `lpips` weights must load):
 
   ```bash
