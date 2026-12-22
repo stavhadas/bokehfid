@@ -30,8 +30,8 @@ runai-bgu submit python -n <job-name> -c 8 -m 64Gi -g 1 --conda bokehfid --backo
   ```
 
   Done when this gives 240, on the cluster: `ls ~/bokehfid/data/collect_wide/*.json | wc -l`
-- [ ] **Claude: fix B's overfit test.** It failed twice (the error of D fell only from 8.8 to 6.9, and should get close
-      to 0). It blocks B in **both** modes. Starts on the laptop, no GPU.
+- [x] **Claude: fix B's overfit test.** Fixed and passed (22 December). B now starts equal to A, and the test needs
+      1000 epochs at lr 0.003 (error of D 0.055, A 1.93). Details in [phase4.md](checkpoints/phase4.md).
 
 ## 2. Untiled
 
@@ -85,14 +85,15 @@ runai-bgu submit python -n <job-name> -c 8 -m 64Gi -g 1 --conda bokehfid --backo
 
 **Correction B** (after the overfit test passes)
 - [x] Decided (2026-12-22): B trains on the 240 runs of cameras 0–1 (D up to 33). collect-c is for Phase 6.
-- [ ] **Overfit test on the GPU** (minutes). **Don't send it before Claude's fix is pushed,** and the fix may change
-      the options:
+- [x] **Overfit test passed** (22 December), with the pass rule agreed beforehand: error of D under 0.5 in each range
+      and whole patches corrected, not dots. The command that passed (λ = 0, and the same with `--lam-tv 0.1`):
 
   ```bash
-  runai-bgu submit python -n overfit-b -c 8 -m 64Gi -g 1 --conda bokehfid --backoff-limit 0 -- "cd ~/bokehfid && git pull && source jobs/env.sh && python scripts/train_correction.py --overfit-n 4 --epochs 300 --lam-tv 0"
+  runai-bgu submit python -n overfit-b-lr3 -c 8 -m 64Gi -g 1 --conda bokehfid --backoff-limit 0 -- "cd ~/bokehfid && git pull && source jobs/env.sh && export OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 && python scripts/train_correction.py --overfit-n 4 --epochs 1000 --lr 3e-3 --lam-tv 0 --name overfit4_e1000_lr3"
   ```
 
-  It passes if `mae_B` gets close to 0: `tail -n 3 ~/bokehfid/runs/phase4/train/*/log.csv`
+  Figures: `reports/figures/phase4_overfit_passed.png` (curves), `reports/figures/phase4_overfit_maps.png` (maps).
+  The real trainings keep the default lr of 1e-3 (decided by the students).
 - [ ] **Train, one job per λ. Only if the overfit test passed:**
 
   ```bash

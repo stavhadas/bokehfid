@@ -6,7 +6,7 @@
 
 > **Range, 2026-12-22:** B trains and is judged on D ≤ 33 only (cameras 0–1). Larger D is the optional Phase 6.
 
-**Status (2026-12-22): in progress. Steps 1–4 done, the overfit test (Step 5) fails, Steps 6–7 pending. There are no BokehNet results yet, so everything marked "pending"
+**Status (2026-12-22): in progress. Steps 1–5 done (the overfit test passed), Steps 6–7 pending. There are no BokehNet results yet, so everything marked "pending"
 is still open.**
 
 | Step | Status |
@@ -15,7 +15,7 @@ is still open.**
 | 2. Training scenes | code done, 6 trial scenes approved, all 120 rendered |
 | 3. Collect data | done: collect-a and collect-b (cameras 0 and 1, D up to 33) finished on 20 December and were remeasured with trial blurs up to 340 px. collect-c (camera 2, D 33–100) was sent on 22 December, but now belongs to Phase 6 (decision of 22 December) |
 | 4. Network and loss | code done and tested on synthetic data |
-| 5. Overfit test | **not passed**, twice: first the network learned dots; with the new loss it learns too slowly (see Results) |
+| 5. Overfit test | **passed (2026-12-22)** after two failures: the network learned dots, then too slowly. Fixed by starting B equal to A, and 1000 epochs at lr 0.003 (see Results) |
 | 6. Train, choose λ | pending; also needs the untiled curve from Phase 3 |
 | 7. Closed-loop validation | pending |
 
@@ -189,9 +189,11 @@ steps, so the network can learn. The real overfit test is Step 5.
 Run, as GPU jobs:
 
 1. Overfit test, on any 4 re-measured runs:
-   `python scripts/train_correction.py --overfit-n 4 --epochs 300 --lam-tv 0 --curve reports/response/response_texture_c.json`.
-   It only checks the code, so the tiled curve is fine here. The error of D must get close to 0.
-2. The same with `--lam-tv 0.1`, to see the map get smoother.
+   `python scripts/train_correction.py --overfit-n 4 --epochs 1000 --lr 3e-3 --lam-tv 0 --name overfit4_e1000_lr3`.
+   It only checks the code, so any curve is fine here. It passes if the plain error of D is under 0.5 in each range of D
+   and the maps show whole patches corrected (`scripts/reports/phase4_overfit_maps.py`). 300 epochs at lr 1e-3 is not
+   enough on full-size images. **Passed on 2026-12-22.**
+2. The same with `--lam-tv 0.1`, to see the map get smoother. **Done.**
 3. Real training, once all scenes are collected and the untiled curve exists: one run each with
    `--lam-tv 0`, `--lam-tv 0.01` and `--lam-tv 0.1`.
 
@@ -249,7 +251,10 @@ more scenes should help, and we go to 240. If it is flat, they won't.
 | Time per BokehNet run, with measuring | pending (estimate: about 72 s) |
 | What r − g(D) looks like | pending |
 | Overfit test (4 runs, λ = 0, 300 epochs) | not passed. Error of D at the patch centres: 8.76 → 0.19 (λ = 0) and 0.14 (λ = 0.1). In the rest of the valid area: 8.91 and 8.66, against 8.76 for A |
-| Overfit test again, with the new loss and patch rule (same 4 runs, λ = 0, 300 epochs, laptop CPU) | not passed. Plain error of D over the middle of the patches: 8.82 → 6.90 (D = 0–8: 3.96 → 1.71; D = 8–33: 9.14 → 7.23). Cause not known yet |
+| Overfit test again, with the new loss and patch rule (same 4 runs, λ = 0, 300 epochs, laptop CPU) | not passed. Plain error of D over the middle of the patches: 8.82 → 6.90 (D = 0–8: 3.96 → 1.71; D = 8–33: 9.14 → 7.23). That run used the tiled curve, so A's error was 8.8 |
+| Cause, and the fix (22 December) | The residual started small and noisy: `scale` 0.1 and a randomly initialised last layer, so B learned far too slowly. Now the last layer starts at zero and `scale` at 1, so **B equals A at the start**. Then 300 epochs at lr 0.001 on the 4 runs (refit curve, A's error 1.93) reached 1.03 (laptop and GPU), still falling, and the learning rate decays to 0 at epoch 300 |
+| Overfit test, passed (22 December; GPU, 1000 epochs, same 4 runs, plain error of D over the middle of the patches, A = 1.93) | lr 0.001, λ = 0: 0.125 overall, but **1.03 for D = 0–8** (fails the rule). **lr 0.003, λ = 0: 0.055 (0–8: 0.058, 8–33: 0.055). lr 0.003, λ = 0.1: 0.055 (0–8: 0.066, 8–33: 0.054)**. 98.4% of the pixels within 0.5. The maps show whole patches corrected, with thin contour lines of error (at most 2.8) only at patch borders. λ = 0.1 gives a slightly smoother map (TV 0.249 against 0.275) |
+| Learning rate for the real trainings | 0.001, the default (students' decision, 22 December). The overfit test needed 0.003 only to memorise 4 images in 1000 steps; real training has about 2600 steps |
 | λ chosen | pending |
 | Validation error of D, A / B | pending |
 | Closed loop on validation, median error in px: none / A / B | pending |
@@ -257,7 +262,9 @@ more scenes should help, and we go to 240. If it is flat, they won't.
 ## Figures
 
 - One collected scene: `runs/phase4/one_scene/` (pending)
-- Overfit test, error at the patch centres only: ![overfit test](../figures/phase4_overfit.png)
+- Overfit test, passed (curves): ![overfit passed](../figures/phase4_overfit_passed.png)
+- Overfit test, passed (maps): ![overfit maps](../figures/phase4_overfit_maps.png)
+- Overfit test, the first try, error at the patch centres only: ![overfit test](../figures/phase4_overfit.png)
 - The dots, λ = 0.1 (bottom row: a close-up): ![dots](../figures/phase4_overfit_dots.png)
 - Training curves and validation samples (pending)
 

@@ -10,11 +10,12 @@
   | --- | --- | --- |
   | Response curve | done: too little blur (about 1.7 px per unit of D up to 30) | done: too much (about 2.2 px per unit) |
   | Correction A | tried on one scene: mean error 9.2 → 7.2 px | tried on 4 scenes: 1.49 → 1.22 px |
-  | Correction B | no data yet, not trained | 240 runs collected, not trained |
+  | Correction B | no data yet, not trained | 240 runs collected, memorising test passed, training next |
 
 - **The two modes fail differently.** Tiled: the blur is right only if the same tile also holds something sharp.
   Untiled: about 1 px off on the calibration scenes, but 17 to 27% too much blur on the 120 training scenes.
-- **B is blocked in both modes** until it passes its memorising test.
+- **B's memorising test passed (22 December), so untiled B can be trained.** Tiled B still waits for its data and for the
+  tiled A.
 - **Corrections and the final test cover blur up to 56 px (D up to about 33).** Larger D moved to a new optional
   Phase 6.
 - **Not known yet:** how to get less than 20 px of blur in a tile with nothing sharp. Next idea: add a small sharp spot
@@ -23,6 +24,21 @@
 Background: [paper.md](paper.md). Next jobs and their commands: [todo.md](todo.md).
 
 ## Tuesday, 22 December
+
+### Result: B's memorising test passes (Phase 4 Step 5)
+
+- **Cause of the two failures:** B's correction started small and noisy (`scale` 0.1, random last layer), so it
+  learned far too slowly. Now it starts equal to A (last layer zero, `scale` 1). The commit is `a99fa5c`.
+- **The test needs 1000 epochs at lr 0.003** on full-size images. With 300 epochs at lr 0.001 it reached 1.03, and with
+  1000 epochs at lr 0.001 it still left 1.03 in the range D = 0–8.
+- **Result, 4 runs, error of D (A = 1.93):** λ = 0: 0.055 (D 0–8: 0.058, D 8–33: 0.055); λ = 0.1: 0.055 (0.066, 0.054).
+  98.4% of the pixels are within 0.5, and the maps show whole patches corrected, not dots.
+  Figures: `phase4_overfit_passed.png`, `phase4_overfit_maps.png`.
+- **The real trainings keep lr 0.001** (students' decision). One job per λ in {0, 0.01, 0.1}.
+- **Code now follows the D ≤ 33 decision:** B reports the ranges 0–8 and 8–33, reads only cameras 0–1, and camera 2
+  (collect-c) writes into `data/collect_large`. B's default curve is the refit untiled A.
+- **Cluster jobs:** a job slowed to 11 s per epoch while another job shared the node (cause not settled). With
+  `OMP_NUM_THREADS=4 MKL_NUM_THREADS=4` it runs at 0.16 s per epoch. Every job command now sets them.
 
 ### Result: the scene-curve A passes on the validation scenes (Phase 3 Step 6)
 
