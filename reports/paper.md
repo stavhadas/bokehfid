@@ -67,7 +67,8 @@ We study two corrections:
 4. A test of Correction A without tiles: it removes the bias at large blurs, and changes little elsewhere.
 5. Without tiles, a second Correction A refitted on varied scenes, which roughly halves the error at large blurs on
    unseen scenes.
-6. A trained Correction B that wins offline but not in the loop.
+6. A trained Correction B that wins offline but not in the loop, and a forward-model B showing why: without tiles, the
+   image adds almost nothing to the blur once D is known.
 7. With tiles, a small sharp spot per tile that brings the blur back.
 
 **Two versions of A** appear from Section 4.4 on. The **card-curve A** inverts the curve measured on flat texture
@@ -509,7 +510,7 @@ first, then at the **untiled** mode, and then compares them.
 | 1. Response curve (5.1) | done: about 15% too little blur | done: 8–16% too much at D = 8 to 30 |
 | 2. No correction, 4 scenes (5.2) | mean error 4.48 px | mean error 1.49 px |
 | 2. Correction A (5.2) | card-curve A, one scene: 9.2 → 7.2 px. A 16 px sharp spot per tile fixes a flat card. Anchor A and tile-aware A: one scene run, 4 scenes *pending* | card-curve A, 4 scenes: 1.49 → 1.22 px. Scene-curve A, 18 validation scenes: 10.9 → 3.75 px at 30–56 px |
-| 3. Correction B (5.3) | no data yet | trained; better offline, but not in the loop: we keep A |
+| 3. Correction B (5.3) | second form (forward model); 240 runs being collected | first form: better offline, not in the loop; second form: nothing to learn beyond the curve. We keep A |
 | 4. Final evaluation (5.4) | *pending* | *pending* |
 
 The results for Correction A come from different tests, so compare only numbers within one row of a table.
@@ -927,11 +928,14 @@ ended within 0.5 (Figure 35b). The maps show whole patches corrected, not dots.
 
 The real trainings keep learning rate 0.001. The higher rate was needed only to memorise 4 images in 1000 steps.
 
-#### 5.3.2 Tiled: no data yet
+#### 5.3.2 Tiled: data being collected, with B's second form
 
-A tiled B needs its own training runs (about 11 GPU-hours) and an input that shows where the tiles are. We decide on it,
-and on which version of A it starts from, after the four-scene tiled loop of Section 5.2.1, because B has to beat the best
-tiled A.
+The tiled B uses the second form of Section 5.3.3, a forward model: it predicts the blur from D, the image and the lowest
+D of the tile, and is inverted when used. Its 240 training runs (120 scenes, cameras 0 and 1, about 8.5 GPU-hours) are being
+collected. The first two have 363 and 374 valid patches out of 961, about as many as untiled. Each run also stores the
+lowest D of the tiles over every pixel, the network's extra input. In tiled mode, unlike untiled, there is something to
+learn beyond the curve: the tile rule (Section 5.2.1). Which tiled A it has to beat is decided after the four-scene tiled
+loop of Section 5.2.1.
 
 #### 5.3.3 Untiled: trained, better offline, not better in the loop
 
@@ -1007,7 +1011,30 @@ when B is one of them.)
 
 > **Why we changed: the final test keeps A for untiled.** The rule for B was fixed before the loop, and B did not meet
 > it. We report B as "seeing the image did not help, in this form" and carry the scene-curve A into the final test.
-> There is no second attempt before the deadline.
+
+**A second form, the forward model: nothing to learn beyond the curve.** If the cause is the direction of the
+regression, the fix is to learn the other direction: the blur BokehNet gives for a map D and the image,
+r̂ = g(D) + δ(D, image), and to find the map by inverting it. The noise of the measurement is then in the target, so the
+network learns the average blur for a given D, which is what the loop needs. It only adds a smooth correction to A's map,
+capped at 25% of A's D. It passed its overfit test easily (0.1 px of error on 4 runs). Trained on the 204 runs, it
+predicts the measured blur of the validation runs barely better than the curve alone:
+
+| Error of the predicted blur | Forward model | Curve g alone |
+| --- | --- | --- |
+| weighted (the loss) | 1.63 | 1.68 |
+| plain, all patches | 3.43 px | 3.44 px |
+| 2–13 px | 0.98 | 1.16 |
+| 13–30 px | 2.54 | 2.56 |
+| 30–56 px | 4.99 | 4.93 |
+
+Its best epoch is the 5th, and training error stops falling too (1.56 to 1.52), so it is not overfitting: it finds little
+to learn. Inverted on three validation runs, it moves A's map by 0.04–0.12 units of D, under 1%. We did not run it in the
+loop, because it would ask for almost exactly A's map.
+
+> **What this says.** For untiled BokehNet, once D is known, the image adds almost nothing to the blur. The 3.4 px left
+> over looks like noise that no input predicts: the seed, and offsets for whole runs. This also explains the first form's
+> offline gain: it was most likely the shrinking of a noisy regression, not knowledge of the image. (Whether what B added
+> is structure or noise is formally left to after the final test; this is strong evidence for noise.)
 
 Ranges above D = 33, and stronger virtual lenses, are left to the optional large-D stage.
 

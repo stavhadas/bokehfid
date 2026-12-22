@@ -299,7 +299,25 @@ tiled A (Phase 3).
 F predict the measured blur better than g, per band of r: logged as mae_B / mae_A), a look at the inversion on 2
 validation runs, the closed loop on one scene, then all 36.
 
+**Result, untiled (22 December).**
+- **Overfit test: passed.** Error of r 0.09 / 0.07 / 0.12 px at 2-13 / 13-30 / 30-56 px (g alone: 4.5 / 3.8 / 5.5), far
+  under the proposed 1 px.
+- **Training (`fwd_s0`): almost no gain over g.** Validation, F / g: weighted 1.63 / 1.68; plain 3.43 / 3.44 px; 2-13 px
+  0.98 / 1.16; 13-30 px 2.54 / 2.56; 30-56 px 4.99 / 4.93. Best epoch 5 of 100. Training error barely falls either (1.56 to
+  1.52), so this is not overfitting: there is little to learn.
+- **Inversion on 3 validation runs** (train_0003_0, train_0023_0, train_0003_1, at 256 px enlarged): settles in 4-5 rounds,
+  nothing at the cap, A's map moves by 0.04-0.12 D on average (under 1%).
+- **Reading.** Once D is known, the image adds almost nothing to the blur untiled BokehNet draws; the 3.4 px left looks like
+  seed noise and per-run offsets that no input predicts. The first B's 18% offline gain was most likely the shrinking of a
+  noisy regression, not knowledge of the image. (Evidence for the "structure or noise" question, which stays formally open
+  until after Phase 5.)
+- **Tiled pilot:** 363 and 374 valid of 961 patches (untiled: 373 per run); 120 scenes, 240 runs, about 125 s per run.
+
 ## Decisions we made
+
+- 2026-12-22: **no untiled closed loop for the forward model.** It moves A's map by under 1%, so the loop would give A
+  again, and the rule needs B to be better. Untiled Phase 5 keeps the refitted A. The forward model goes on to the tiled
+  mode, where the tile rule gives it something to learn.
 
 - 2026-12-22: **a second form of B, a forward model inverted at use time,** for tiled and first tested untiled. See the
   section above for the design, the loss (relative above 16 px), the cap (25% of A's D, at least 1) and the rules. If it

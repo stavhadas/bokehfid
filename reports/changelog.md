@@ -10,7 +10,7 @@
   | --- | --- | --- |
   | Response curve | done: too little blur (about 1.7 px per unit of D up to 30) | done: too much (about 2.2 px per unit) |
   | Correction A | tried on one scene: mean error 9.2 → 7.2 px | tried on 4 scenes: 1.49 → 1.22 px |
-  | Correction B | second form (forward model) written; 240 tiled runs being collected | first form: better offline, worse than the refitted A in the closed loop; second form being tested |
+  | Correction B | second form (forward model) written; 240 tiled runs being collected | first form: better offline, worse than A in the loop; second form: nothing to learn beyond the curve. Keeps A |
 
 - **The two modes fail differently.** Tiled: the blur is right only if the same tile also holds something sharp.
   Untiled: about 1 px off on the calibration scenes, but 17 to 27% too much blur on the 120 training scenes.
@@ -25,7 +25,16 @@ Background: [paper.md](paper.md). Next jobs and their commands: [todo.md](todo.m
 
 ## Tuesday, 22 December
 
-### Correction B, second form: a forward model, inverted at use time (code ready, nothing run yet)
+### Result: untiled, the forward model finds nothing to learn beyond the curve
+
+- **Overfit test passed** (0.1 px of error). **Trained, it predicts the measured blur barely better than g:** weighted error
+  1.63 against 1.68, plain 3.43 against 3.44 px; best epoch 5. Inverted, it moves A's map by under 1%.
+- **Reading:** without tiles, the image adds almost nothing to the blur once D is known; the rest looks like seed noise.
+  The first B's offline gain was most likely regression shrinkage. **Decided:** no untiled loop for it; untiled keeps the
+  refitted A. The forward model goes on to tiled, whose 240 runs are being collected (pilot: about as many valid patches
+  as untiled, about 8.5 hours in all).
+
+### Correction B, second form: a forward model, inverted at use time
 
 - **Why.** The first B learned "which D produced this measured blur". Measured blur is noisy, so that answer shrinks
   towards the middle, and in the loop (clean wanted blur) it asked for 1-1.6 D too little. The second form learns the

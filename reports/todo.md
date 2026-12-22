@@ -206,9 +206,9 @@ collected. All of this can start now; nothing waits for Phase 3.
 
 - [x] **Claude:** `forward_net.py`, `correct_B_forward`, `train_correction.py --kind forward`, `collect_train.py --tiled`,
       method `B_fwd` in the loop, `analyze_b_loop.py --b-method B_fwd`, tests.
-- [ ] **You:** confirm the overfit pass rule for F (plain error of r under 1 px in each band, 2-13 / 13-30 / 30-56 px, plus a
+- [x] **You:** confirm the overfit pass rule for F (plain error of r under 1 px in each band, 2-13 / 13-30 / 30-56 px, plus a
       look at the maps) before the overfit result is in.
-- [ ] **Tiled collection, one scene first** (2 runs, about 6 min). Look at the PNG and the valid-patch count in the log:
+- [x] **Tiled collection, one scene first** (done: 363 and 374 valid patches) (2 runs, about 6 min). Look at the PNG and the valid-patch count in the log:
 
   ```bash
   runai-bgu submit python -n tiled-collect-one -c 8 -m 64Gi -g 1 --conda bokehfid --backoff-limit 0 -- "cd ~/bokehfid && git pull && source jobs/env.sh && export OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 && bash jobs/collect_phase4.sh --tiled --count 1"
@@ -220,7 +220,7 @@ collected. All of this can start now; nothing waits for Phase 3.
   runai-bgu submit python -n tiled-collect -c 8 -m 64Gi -g 1 --conda bokehfid --backoff-limit 0 -- "cd ~/bokehfid && git pull && source jobs/env.sh && export OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 && bash jobs/collect_phase4.sh --tiled"
   ```
 
-- [ ] **Untiled test of the second form, overfit first** (4 runs, 1000 epochs at lr 3e-3, a few minutes):
+- [x] **Untiled test of the second form, overfit first** (done 22 December: overfit passes; trained, F is barely better than g, the inversion moves A's map by under 1%) (4 runs, 1000 epochs at lr 3e-3, a few minutes):
 
   ```bash
   runai-bgu submit python -n fwd-overfit -c 8 -m 64Gi -g 1 --conda bokehfid --backoff-limit 0 -- "cd ~/bokehfid && git pull && source jobs/env.sh && export OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 && python scripts/train_correction.py --kind forward --overfit-n 4 --epochs 1000 --lr 3e-3 --name fwd_overfit4"
@@ -238,7 +238,7 @@ collected. All of this can start now; nothing waits for Phase 3.
   ```
 
   Then Claude looks at the inversion on 2 validation runs on the laptop.
-- [ ] **Closed loop with the second form, one scene first** (2 runs), then all 36 (about 45 min):
+- [x] ~~**Closed loop with the second form, one scene first**~~ Skipped (decided 22 December): it would give A's map again (2 runs), then all 36 (about 45 min):
 
   ```bash
   runai-bgu submit python -n fwd-loop-one -c 8 -m 64Gi -g 1 --conda bokehfid --backoff-limit 0 -- "cd ~/bokehfid && git pull && source jobs/env.sh && export OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 && bash jobs/phase4_forward_loop.sh --count 1"
