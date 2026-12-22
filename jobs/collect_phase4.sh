@@ -5,7 +5,7 @@
 #   bash jobs/collect_phase4.sh                       # every rendered scene that is not done yet
 #   bash jobs/collect_phase4.sh --first 0 --count 60  # or split over two jobs:
 #   bash jobs/collect_phase4.sh --first 60 --count 60
-#   bash jobs/collect_phase4.sh --cameras 2           # collect-c: the large-D camera (D 33-100)
+#   bash jobs/collect_phase4.sh --cameras 2           # collect-c: the large-D camera (D 33-100), into data/collect_large
 #   bash jobs/collect_phase4.sh --remeasure           # measure collect-a/b again (needs no GPU)
 # Arguments go to scripts/collect_train.py. It is resumable: finished runs are skipped, so the same
 # command continues a job that was stopped. The log is appended to runs/phase4/collect.log.

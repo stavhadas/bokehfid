@@ -64,7 +64,13 @@ class CorrectionNet(nn.Module):
         self.register_buffer("r_knots", torch.tensor(r, dtype=torch.float32))
         self.register_buffer("D_knots", torch.tensor(D, dtype=torch.float32))
         self.unet = UNetSmall(base=base, depth=depth)
-        self.scale = nn.Parameter(torch.tensor(0.1))
+        # B starts out exactly equal to A: the last layer outputs 0, so delta = 0. The scale starts
+        # at 1 and not at 0.1. With a small scale and a random last layer, delta began small and
+        # noisy and grew far too slowly: the overfit test on 4 runs got from an error of D of 8.8
+        # to only 6.9 in 300 steps. With this start it reaches about 0.2 in 200.
+        nn.init.zeros_(self.unet.out.weight)
+        nn.init.zeros_(self.unet.out.bias)
+        self.scale = nn.Parameter(torch.tensor(1.0))
 
     def g_inv(self, r):
         """Correction A: the same values as ``response.invert_response``, and differentiable."""

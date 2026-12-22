@@ -6,7 +6,7 @@ Run from the repo root, in a GPU job:
 Writes runs/phase4/train/<name>/:
     log.csv    per epoch: losses, and the validation error of D for B and for A on the same valid
                patches. err_*: weighted as in the loss. mae_*: plain, in Genfocus units, over
-               everything and per range of D (mae_B_33_60 is D from 33 to 60)
+               everything and per range of D (mae_B_8_33 is D from 8 to 33)
     best.pt    the network with the lowest err_B on the validation scenes. Its r_max is the
                largest blur it was trained on
     run.json   settings and the best epoch
@@ -35,8 +35,9 @@ from bokehfid.correction_net import (  # noqa: E402
 from bokehfid.io import save_run_meta  # noqa: E402
 from bokehfid.response import ResponseCurve  # noqa: E402
 
-UNTILED_CURVE = REPO_ROOT / "runs/phase3/response/response_texture_untiled_c.json"
-BANDS = ((0, 8), (8, 33), (33, 60), (60, 100))  # ranges of D, reported one by one
+# The curve refitted on the train scenes (Phase 3, Step 6): the A that B has to beat.
+UNTILED_CURVE = REPO_ROOT / "reports/response/response_texture_untiled_train_c.json"
+BANDS = ((0, 8), (8, 33))  # ranges of D, reported one by one. B stops at D = 33 (Phase 6 goes above)
 COLUMNS = ("epoch", "train_loss", "train_l1", "train_tv", "val_loss", "val_tv", "err_B", "err_A",
            "mae_B", "mae_A", *(f"mae_{method}_{low}_{high}" for low, high in BANDS
                                for method in "BA"),
@@ -86,7 +87,7 @@ def evaluate(model, loader, lam_tv, device) -> dict:
     for batch in loader:
         r, aif, D, mask = (t.to(device) for t in batch)
         D_hat = model(r, aif)
-        # The last band includes its upper end, D = 100.
+        # The last band includes its upper end, D = 33.
         bands = [mask & (D >= low) & ((D < high) | (high == BANDS[-1][1])) for low, high in BANDS]
         areas = [mask, mask, *bands]
         for column, guess in enumerate((D_hat, model.g_inv(r))):
@@ -111,7 +112,7 @@ def band_report(row: dict) -> str:
 
 def load_curve(path: Path, any_curve: bool) -> ResponseCurve:
     if not path.is_file():
-        sys.exit(f"missing {path}: the untiled curve comes from jobs/phase3_untiled.sh")
+        sys.exit(f"missing {path}: the untiled curve comes from scripts/refit_untiled_A.py")
     curve = ResponseCurve.from_json(path)
     if not any_curve and (curve.option != "c" or curve.meta.get("tiled") is not False):
         sys.exit(f"{path}: training needs option c of the untiled curve")

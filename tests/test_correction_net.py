@@ -1,6 +1,7 @@
 import csv
 import importlib.util
 import json
+import shutil
 from pathlib import Path
 
 import numpy as np
@@ -42,9 +43,33 @@ def test_g_inv_is_correction_A():
 
 def test_without_delta_B_equals_A():
     r, aif = inputs()
-    model = CorrectionNet(CURVE, base=4)
-    torch.nn.init.zeros_(model.scale)
+    model = CorrectionNet(CURVE, base=4)  # a new network starts out equal to A
     assert torch.equal(model(r, aif), model.g_inv(r))
+
+
+def test_a_new_network_learns_a_content_dependent_offset_quickly():
+    """The overfit test failed when delta started small and noisy: it learned far too slowly.
+
+    Two 64 px samples where A is off by +6 on one image and by -4 on the other, over a full mask.
+    The network has to see the image to know which. A alone is off by 5 on average. After 300 steps
+    this tiny network, with the new start, is at about 0.65; with the old start (scale 0.1, random
+    last layer) it was still at 2.6.
+    """
+    torch.manual_seed(0)
+    r = torch.full((2, 1, 64, 64), 40.0)
+    aif = torch.stack([torch.full((3, 64, 64), 0.8), torch.full((3, 64, 64), 0.2)])
+    model = CorrectionNet(CURVE, base=8, depth=2)
+    with torch.no_grad():
+        D = model.g_inv(r) + torch.tensor([6.0, -4.0]).view(2, 1, 1, 1)
+    mask = torch.ones_like(D, dtype=torch.bool)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=1e-3)
+    for _ in range(300):
+        optimizer.zero_grad()
+        correction_loss(model(r, aif), D, mask, 0.0)[0].backward()
+        optimizer.step()
+    model.eval()
+    with torch.no_grad():
+        assert (model(r, aif) - D).abs().mean() < 1.0
 
 
 def test_output_stays_in_range_but_still_learns_there():
@@ -126,6 +151,16 @@ def rows(path):
         return [{k: float(v) for k, v in row.items()} for row in csv.DictReader(handle)]
 
 
+def test_a_large_D_run_in_the_folder_is_not_read_by_default(data, tmp_path):
+    folder = tmp_path / "collect"
+    shutil.copytree(data, folder)
+    for suffix in (".npz", ".json"):  # camera 2 is Phase 6 data: B stops at D = 33
+        shutil.copyfile(folder / f"train_0000_0{suffix}", folder / f"train_0000_2{suffix}")
+    assert len(CorrectionDataset(folder, "train")) == len(CorrectionDataset(data, "train"))
+    assert "train_0000_2" not in CorrectionDataset(folder, "train").names
+    assert "train_0000_2" in CorrectionDataset(folder, "train", cameras=(0, 1, 2)).names
+
+
 def test_flips_move_all_maps_together(script, data):
     batch = [t[None] for t in CorrectionDataset(data, "train")[0]]
     marker = torch.arange(256 * 256.0).reshape(1, 1, 256, 256)
@@ -152,7 +187,7 @@ def test_training_beats_A_when_the_image_matters(script, data, tmp_path):
     assert len({row["mae_A"] for row in log}) == 1  # A does not change
     assert best["mae_B"] < 0.6 * best["mae_A"] and best["err_B"] < 0.6 * best["err_A"]
     assert best["mae_B_8_33"] == pytest.approx(best["mae_B"], rel=1e-4)  # all D are in 8-33
-    assert np.isnan(best["mae_B_60_100"])
+    assert np.isnan(best["mae_B_0_8"])  # no valid patch below D = 8
     run = json.loads((tmp_path / "run" / "run.json").read_text())
     assert run["best"]["epoch"] == best["epoch"] and run["val_runs"] == 4
 

@@ -281,14 +281,21 @@ class CorrectionDataset:
 
     Runs without a valid patch are left out (their names are in ``skipped``). ``r_max`` is the
     largest blur in a valid patch: beyond it, a network trained on these runs knows nothing.
+
+    Only runs of ``cameras`` are read (the number at the end of the name, ``train_0003_1`` is camera
+    1). B stops at D = 33, so by default that is cameras 0 and 1: a camera 2 run (D 33-100, Phase 6)
+    that ends up in the folder is left out.
     """
 
-    def __init__(self, folder, split: str, thresholds: Thresholds = Thresholds()):
+    def __init__(self, folder, split: str, thresholds: Thresholds = Thresholds(),
+                 cameras=(0, 1)):
         if split not in ("train", "val"):
             raise ValueError(f"split must be train or val, got {split!r}")
         self.names, self.skipped, self.items, self.n_valid, self.r_max = [], [], [], 0, 0.0
         # The JSON is written last, so a run that has one is complete.
         for path in sorted(Path(folder).glob("train_*.json")):
+            if int(path.stem.rsplit("_", 1)[1]) not in cameras:
+                continue
             if json.loads(path.read_text(encoding="utf-8"))["split"] != split:
                 continue
             sample = load_sample(folder, path.stem)

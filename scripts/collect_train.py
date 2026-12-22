@@ -17,7 +17,9 @@ their saved outputs again with today's trial blurs, and writes them to the outpu
 originals are not changed. All runs must be measured alike, because the confidence of a reading
 depends on the trial blurs.
 
-Writes into data/collect_wide/, per run <scene>_<k>:
+Writes per run <scene>_<k>, into data/collect_wide/ for cameras 0 and 1 (what Correction B and the
+refit use) and into data/collect_large/ for camera 2 (D 33-100, only for the optional Phase 6), so the
+two never mix. --out puts every run in one folder instead:
     .png   BokehNet's output
     .npz   aif_256 (3x256x256, sRGB), D_256 and D_signed_256 (positive in front of the focus),
            and per patch r_grid, conf_grid, tex_grid, D_mean_grid, D_std_grid
@@ -41,6 +43,14 @@ from bokehfid.io import load_image_float, save_png, save_run_meta  # noqa: E402
 from bokehfid.maps import load_scene  # noqa: E402
 
 DEFAULT_CAMERAS = (0, 1)
+LARGE_CAMERAS = (2,)  # D 33-100: Phase 6, kept apart from the data B trains on
+
+
+def output_folder(camera: int, out: Path | None) -> Path:
+    """Where the runs of a camera go: ``out`` if given, otherwise by the kind of camera."""
+    if out is not None:
+        return out
+    return REPO_ROOT / "data" / ("collect_large" if camera in LARGE_CAMERAS else "collect_wide")
 
 
 def make_renderer(steps: int):
@@ -124,9 +134,11 @@ def main(argv=None):
                         help="measure the finished runs of --source again, without BokehNet")
     parser.add_argument("--source", type=Path, default=REPO_ROOT / "data" / "collect",
                         help="where --remeasure reads")
-    parser.add_argument("--out", type=Path, default=REPO_ROOT / "data" / "collect_wide")
+    parser.add_argument("--out", type=Path, help="one folder for every run (default: "
+                        "data/collect_wide for cameras 0-1, data/collect_large for camera 2)")
     args = parser.parse_args(argv)
-    if args.remeasure and args.source.resolve() == args.out.resolve():
+    if args.remeasure and any(output_folder(k, args.out).resolve() == args.source.resolve()
+                              for k in args.cameras):
         parser.error("--remeasure must not write over its own source")
 
     scenes = rendered_scenes(args.scene_root, args.first, args.count)
@@ -139,7 +151,7 @@ def main(argv=None):
         plan = available
 
     def done(run):
-        return (args.out / f"{run['run_id']}.json").is_file()
+        return (output_folder(run["camera"], args.out) / f"{run['run_id']}.json").is_file()
 
     todo = [run for run in plan if not done(run)][:args.limit]
     print(f"{len(scenes)} scenes, {len(plan)} runs: {sum(map(done, plan))} done, "
@@ -164,7 +176,7 @@ def main(argv=None):
             else:
                 out, arrays, meta = collect(scene, run, render)
                 meta["steps"] = args.steps
-            save(args.out, run["run_id"], out, arrays, meta)
+            save(output_folder(run["camera"], args.out), run["run_id"], out, arrays, meta)
         except Exception:  # one bad run should not stop the others
             traceback.print_exc()
             failed.append(run["run_id"])
@@ -181,13 +193,14 @@ def main(argv=None):
           + (f", {np.mean(seconds):.0f} s per run" if seconds else "")
           + (f"; FAILED: {', '.join(failed)}" if failed else ""))
 
-    totals = {"train": [0, 0], "val": [0, 0]}
-    for path in sorted(args.out.glob("train_*.json")):
-        sample = cd.load_sample(args.out, path.stem)
-        totals[sample["meta"]["split"]][0] += 1
-        totals[sample["meta"]["split"]][1] += int(cd.sample_masks(sample)[1].sum())
-    for split, (runs, patches) in totals.items():
-        print(f"collected so far, {split}: {runs} runs, {patches} valid patches")
+    for folder in sorted({output_folder(run["camera"], args.out) for run in plan}):
+        totals = {"train": [0, 0], "val": [0, 0]}
+        for path in sorted(folder.glob("train_*.json")):
+            sample = cd.load_sample(folder, path.stem)
+            totals[sample["meta"]["split"]][0] += 1
+            totals[sample["meta"]["split"]][1] += int(cd.sample_masks(sample)[1].sum())
+        for split, (runs, patches) in totals.items():
+            print(f"collected so far in {folder.name}, {split}: {runs} runs, {patches} valid patches")
     if failed:
         sys.exit(1)
 
