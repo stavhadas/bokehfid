@@ -30,7 +30,7 @@ from bokehfid import correction_data as cd  # noqa: E402
 from bokehfid import refit  # noqa: E402
 
 METHODS = ("none", "A_card", "A_train")
-TITLES = {"none": "no correction", "A_card": "today's A (cards)", "A_train": "refitted A (scenes)"}
+TITLES = {"none": "no correction", "A_card": "card-curve A", "A_train": "scene-curve A"}
 JUDGED, WORSE_OK = ("13-30", "30-56"), ("2-13", 0.3)
 BLUE, INK = "#2a78d6", "#333333"
 

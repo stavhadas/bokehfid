@@ -164,3 +164,93 @@ def test_error_table_uses_planes_that_every_method_measured():
     assert table.loc["none", "bias"] == pytest.approx(-2)      # (-5 + 1) / 2
     assert table.loc["none", "median_rel"] == pytest.approx(0.25)  # p2 is too sharp to count
     assert table.loc["A", "mean_abs"] == pytest.approx(1.5)
+
+
+def tile_model_file(tmp_path):
+    from bokehfid.correction import TileModel
+
+    x = np.linspace(0.0, 100.0, 51)
+    curves = [ResponseCurve(x.tolist(), (s * x).tolist(), s, 0.0, 100 * s, 1.0, "texture", "b",
+                            None, {"tiled": True}) for s in (1.0, 0.8, 0.6)]
+    path = tmp_path / "out" / "response" / "tile_model.json"
+    TileModel(curves).to_json(path)
+    return path
+
+
+def test_tiled_A_runs_are_opt_in_and_record_what_they_asked(calib):
+    module, args, calls, tmp_path = calib
+    module.main(args)
+    assert len(calls) == 5                       # the default plan has no tiled_A part
+    df = pd.read_csv(tmp_path / "out" / "closed_loop.csv")
+    assert not df.method.isin(module.TILED_A_METHODS).any()
+
+    with pytest.raises(SystemExit, match="--anchor-px"):
+        module.main([*args, "--only", "tiled_A"])
+    assert len(calls) == 5                       # refused before any run
+
+    tile_model = tile_model_file(tmp_path)
+    module.main([*args, "--only", "tiled_A", "--anchor-px", "32", "--tile-model", str(tile_model),
+                 "--scene", "texture_00"])
+    assert calls[5:] == [True, True, True]
+    df = pd.read_csv(tmp_path / "out" / "closed_loop.csv")
+    assert set(df[df.method.isin(module.TILED_A_METHODS)].method) == set(module.TILED_A_METHODS)
+
+    folder = tmp_path / "out" / "closed_loop"
+    anchor = folder / "texture_00_f1.5_N1.8_A_anchor_s0"
+    maps = np.load(anchor / "maps.npz")
+    assert maps["anchor_mask"].sum() == 32 * 32      # a 512 px image has one tile, so one window
+    assert (maps["D"][maps["anchor_mask"]] == 0).all()
+    info = json.loads((anchor / "run.json").read_text())
+    assert info["anchor_px"] == 32 and len(info["map_info"]["spots"]) == 1
+    aware = json.loads((folder / "texture_00_f1.5_N1.8_A_tileaware_s0" / "run.json").read_text())
+    assert aware["map_info"]["settled"] is True and aware["tile_model"].endswith("tile_model.json")
+    plain = np.load(folder / "texture_00_f1.5_N1.8_A_tiled_s0" / "maps.npz")
+    assert "anchor_mask" not in plain.files
+
+    module.main([*args, "--only", "tiled_A", "--anchor-px", "32", "--tile-model", str(tile_model)])
+    assert len(calls) == 8                       # resumed: nothing new
+
+
+def test_analysis_prints_the_tiled_bands_the_rule_and_the_anchor_cost(calib, monkeypatch, capsys):
+    import bokehfid.io as io_module
+
+    module, args, calls, tmp_path = calib
+    module.main(args)
+    module.main([*args, "--only", "tiled_A", "--anchor-px", "32",
+                 "--tile-model", str(tile_model_file(tmp_path))])
+    scenes = tmp_path / "scenes"
+    (scenes / "texture_00" / "gt_f1.5_N1.8.exr").write_bytes(b"")
+    gt = srgb_to_linear(io_module.load_image_float(scenes / "texture_00" / "aif.png"))
+    monkeypatch.setattr(io_module, "load_exr", lambda path: gt)
+
+    capsys.readouterr()
+    script("analyze_closed_loop").main([
+        "--csv", str(tmp_path / "out" / "closed_loop.csv"), "--figure", str(tmp_path / "loop.png"),
+        "--tiled-figure", str(tmp_path / "tiled.png"), "--scenes", str(scenes),
+        "--loop-dir", str(tmp_path / "out" / "closed_loop")])
+    text = capsys.readouterr().out
+    assert (tmp_path / "tiled.png").stat().st_size > 0
+    for name in ("A_tiled", "A_anchor", "A_tileaware", "none_tiled"):
+        assert name in text
+    assert text.count("rule of 2026-12-22") == 3
+    assert "Image cost of the anchors" in text and "psnr" in text
+    # the untiled tables did not lose planes to the tiled methods
+    assert "none_tiled" in text and "A_tiled" not in text.split("Tiled, by band")[0]
+
+
+def test_tiled_A_plan_lists_three_methods_per_scene_and_lens():
+    module = script("closed_loop_calib")
+    metas = {name: {**TEXTURE, "scene_id": name} for name in module.TEXTURE_SCENES}
+    metas["points_00"] = POINTS
+    metas = {k: {**v, "configs": [{"name": f"c{i}", "focus_m": 1.5, "N": 1.8} for i in range(6)]}
+             for k, v in metas.items()}
+    plan = [run for run in module.make_plan(metas) if run["part"] == "tiled_A"]
+    assert len(plan) == 4 * 6 * 3 == 72 and all(run["tiled"] for run in plan)
+
+
+def test_a_tiled_curve_is_refused_for_untiled_A_and_the_other_way_round():
+    module = script("closed_loop_calib")
+    tiled = ROOT / "reports/response/response_texture_c.json"
+    assert module.load_curve(tiled, tiled=True).meta["tiled"] is True
+    with pytest.raises(ValueError, match="with tiles"):
+        module.load_curve(ROOT / "reports/response/response_texture_untiled_c.json", tiled=True)

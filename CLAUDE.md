@@ -90,6 +90,16 @@ When the user says "Checkpoint N":
 on compute nodes) is in the compute card in `reports/checkpoints/phase0.md`. Read it before
 writing job scripts.
 
+**Job format.** When you give the students a command to send a job to the cluster, use `runai-bgu submit`
+in exactly this form, with the thread cap before the command. Every job needs a new name after `-n`:
+
+```bash
+runai-bgu submit python -n <job-name> -c 8 -m 64Gi -g 1 --conda bokehfid --backoff-limit 0 -- "cd ~/bokehfid && git pull && source jobs/env.sh && export OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 && python scripts/train_correction.py --overfit-n 4 --epochs 20 --lam-tv 0 --name speed_test"
+```
+
+Only the job name and the command at the end (`python scripts/...`) change. The jobs pull the pushed code, so
+commit and push before you give a command. Add the same commands to `reports/todo.md` in this form.
+
 ## Git
 
 Don't commit unless asked. Never commit tokens, `.env`, weights, or anything under `data/` or

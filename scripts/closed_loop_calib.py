@@ -9,8 +9,13 @@ Parts, all with seed 0:
     points     points_00 at f1.5_N1.8 x {none, A}, untiled (2 runs): can A make lights blur?
     tiled_ref  4 texture scenes x 6 lens settings, no correction, tiled (24 runs): what Genfocus
                does by default, called method "none_tiled"
+    tiled_A    (Step 7, only with --only tiled_A) 4 texture scenes x 6 lens settings x
+               {A_tiled, A_anchor, A_tileaware}, tiled (72 runs); needs --anchor-px and the tile model
 Correction A uses the untiled curve, option c (runs/phase3/response/, from analyze_response.py
---untiled). A curve measured with tiles is refused.
+--untiled). A curve measured with tiles is refused there. The tiled methods use the tiled card curve
+(reports/response/response_texture_c.json): A_tiled inverts it, A_anchor adds a sharp window of
+--anchor-px to every tile, A_tileaware adds the tile model (scripts/fit_tile_model.py).
+--scene limits the plan to some scenes, for one scene first.
 
 Writes runs/phase3/closed_loop/<run_id>/: output.png, rows.csv and run.json, written last, which
 marks the run as done. After each run runs/phase3/closed_loop.csv is rebuilt: one row per patch or
@@ -32,7 +37,9 @@ sys.path.insert(0, str(REPO_ROOT / "src"))
 from bokehfid.closed_loop import (  # noqa: E402
     LOOP_COLUMNS, measure_planes, plane_patches, plane_table,
 )
-from bokehfid.correction import correct_A, correct_none  # noqa: E402
+from bokehfid.correction import (  # noqa: E402
+    TileModel, correct_A, correct_A_anchor, correct_A_tile_aware, correct_none,
+)
 from bokehfid.io import load_exr, save_png, save_run_meta, srgb_to_linear  # noqa: E402
 from bokehfid.maps import load_scene, physical_r_star  # noqa: E402
 from bokehfid.measure import measure_disc  # noqa: E402
@@ -42,7 +49,8 @@ from bokehfid.validation import WINDOW_PX  # noqa: E402
 SCENE_ROOT = REPO_ROOT / "data" / "scenes" / "calib"
 TEXTURE_SCENES = ("texture_00", "texture_01", "texture_02", "texture_03")
 POINT_SCENE, POINT_CONFIG = "points_00", "f1.5_N1.8"
-PARTS = ("loop", "points", "tiled_ref")
+PARTS = ("loop", "points", "tiled_ref", "tiled_A")
+TILED_A_METHODS = ("A_tiled", "A_anchor", "A_tileaware")
 SEED = 0
 
 
@@ -65,15 +73,33 @@ def make_plan(metas: dict) -> list[dict]:
     for scene in textures:
         for config in metas[scene]["configs"]:
             add("tiled_ref", scene, config["name"], "none_tiled", True)
+    for scene in textures:
+        for config in metas[scene]["configs"]:
+            for method in TILED_A_METHODS:
+                add("tiled_A", scene, config["name"], method, True)
     return plan
 
 
-def load_curve(path) -> ResponseCurve:
+def load_curve(path, tiled: bool = False) -> ResponseCurve:
     curve = ResponseCurve.from_json(path)
-    if curve.option != "c" or curve.meta.get("tiled") is not False:
-        raise ValueError(f"{path}: need option c measured without tiles, got option "
-                         f"{curve.option}, tiled = {curve.meta.get('tiled')}")
+    if curve.option != "c" or curve.meta.get("tiled") is not tiled:
+        raise ValueError(f"{path}: need option c measured {'with' if tiled else 'without'} tiles, "
+                         f"got option {curve.option}, tiled = {curve.meta.get('tiled')}")
     return curve
+
+
+def make_map(method: str, r_star, curves: dict, anchor_px=None, tile_model=None):
+    """The defocus map for one method: (D, info). ``info`` is {} or what the method reports
+    (anchor windows, tile-aware iterations); an array in it is a mask, kept apart from the json."""
+    if method == "A":
+        return correct_A(r_star, curves["untiled"]), {}
+    if method == "A_tiled":
+        return correct_A(r_star, curves["tiled"]), {}
+    if method == "A_anchor":
+        return correct_A_anchor(r_star, curves["tiled"], anchor_px)
+    if method == "A_tileaware":
+        return correct_A_tile_aware(r_star, tile_model, curves["tiled"])
+    return correct_none(r_star), {}
 
 
 def make_renderer(steps: int):
@@ -181,8 +207,14 @@ def main(argv=None):
     parser.add_argument("--out", type=Path, default=REPO_ROOT / "runs" / "phase3")
     parser.add_argument("--curve", type=Path, help="default: "
                         "<out>/response/response_texture_untiled_c.json")
+    parser.add_argument("--tiled-curve", type=Path, default=REPO_ROOT / "reports" / "response"
+                        / "response_texture_c.json", help="the tiled card curve (tiled_A part)")
+    parser.add_argument("--tile-model", type=Path, help="default: <out>/response/tile_model.json")
+    parser.add_argument("--anchor-px", type=int, help="size of the sharp windows of A_anchor")
+    parser.add_argument("--scene", action="append", help="only these scenes (repeatable)")
     args = parser.parse_args(argv)
     curve_path = args.curve or args.out / "response" / "response_texture_untiled_c.json"
+    tile_model_path = args.tile_model or args.out / "response" / "tile_model.json"
     loop_dir, out_csv = args.out / "closed_loop", args.out / "closed_loop.csv"
 
     metas = {}
@@ -192,7 +224,10 @@ def main(argv=None):
             sys.exit(f"missing scene {path.parent}")
         metas[name] = json.loads(path.read_text(encoding="utf-8"))
     plan = make_plan(metas)
-    chosen = [run for run in plan if not args.only or run["part"] in args.only]
+    # The Step 7 runs are asked for by name: the untiled job must not queue them by accident.
+    chosen = [run for run in plan if (run["part"] in args.only if args.only
+                                      else run["part"] != "tiled_A")
+              and (not args.scene or run["scene"] in args.scene)]
 
     def done(run):
         return (loop_dir / run["run_id"] / "run.json").is_file()
@@ -206,7 +241,16 @@ def main(argv=None):
         return
     if not todo:
         return
-    curve = load_curve(curve_path)  # before the slow model load
+    methods = {run["method"] for run in todo}
+    curves, tile_model = {}, None   # loaded before the slow model load
+    if methods & {"A"}:
+        curves["untiled"] = load_curve(curve_path)
+    if methods & set(TILED_A_METHODS):
+        curves["tiled"] = load_curve(args.tiled_curve, tiled=True)
+    if "A_anchor" in methods and not args.anchor_px:
+        sys.exit("A_anchor runs need --anchor-px (the size chosen by the anchor test)")
+    if "A_tileaware" in methods:
+        tile_model = TileModel.from_json(tile_model_path)
 
     render = make_renderer(args.steps)
     failed, seconds, scene, start = [], [], None, time.perf_counter()
@@ -218,18 +262,26 @@ def main(argv=None):
             config = scene.configs[run["config"]]
             r_star = physical_r_star(scene.data["depth_planar"], config["focus_m"], config["N"],
                                      scene.data["cam"])
-            D = correct_A(r_star, curve) if run["method"] == "A" else correct_none(r_star)
+            D, info_map = make_map(run["method"], r_star, curves, args.anchor_px, tile_model)
             if scene.meta["kind"] == "texture":
                 plane_table(scene.meta, config, scene.data["cam"], r_star, {}, [])  # map fits?
             out, info = render(scene.data["aif"], D, run["tiled"])
             run_dir = loop_dir / run["run_id"]
             run_dir.mkdir(parents=True, exist_ok=True)
             save_png(run_dir / "output.png", out)
+            if run["part"] == "tiled_A":   # what was asked for, and where the windows are
+                mask = info_map.get("mask")
+                np.savez_compressed(run_dir / "maps.npz", D=D,
+                                    **({"anchor_mask": mask} if mask is not None else {}))
             rows = measure_run(scene, run, r_star, D, out)
             write_rows(run_dir / "rows.csv", rows)
+            used = {"A": curve_path, "A_tiled": args.tiled_curve, "A_anchor": args.tiled_curve,
+                    "A_tileaware": args.tiled_curve}.get(run["method"])
             save_run_meta(run_dir / "run.json", {
-                **run, "seed": SEED, "steps": args.steps, "lens": config,
-                "curve": curve_path if run["method"] == "A" else None, **info})
+                **run, "seed": SEED, "steps": args.steps, "lens": config, "curve": used,
+                "anchor_px": args.anchor_px if run["method"] == "A_anchor" else None,
+                "tile_model": tile_model_path if run["method"] == "A_tileaware" else None,
+                "map_info": {k: v for k, v in info_map.items() if k != "mask"}, **info})
         except Exception:  # one bad run should not stop the others
             traceback.print_exc()
             failed.append(run["run_id"])

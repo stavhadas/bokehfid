@@ -4,7 +4,9 @@
 with stronger virtual lenses, is the optional Phase 6.**
 
 **Status: Steps 1–4 done (2026-12-20). Step 6 (untiled refit): code and tests done and the success rule fixed. The
-weighting is decided (1a, 2026-12-22) and the curve is fitted; the validation loop has not run yet. For Step 1, the answers were drafted by Claude at the students' request, and the
+weighting is decided (1a, 2026-12-22) and the curve is fitted; the validation loop is done (36 runs) and the scene-curve A passes the rule. Step 7 (tiled): all the
+code and tests are written (anchor A, tile-aware A, anchor test, tile-model fit, closed loop, analysis); nothing has run
+on the cluster yet. For Step 1, the answers were drafted by Claude at the students' request, and the
 students confirmed all four choices (see "Decisions" at the end).**
 
 ## Step 1: thinking through the inversion
@@ -284,11 +286,11 @@ One job, `jobs/phase3_untiled.sh`, in three stages. It can be stopped and restar
 
 **Goal.** Today's untiled A comes from flat cards. On the 120 training scenes untiled BokehNet blurs 17–27% too much,
 more than the card curve says. We fit the same kind of curve on the **train** split (102 scenes) and check it in a
-closed loop on the **validation** split (18 scenes), against no correction and today's A.
+closed loop on the **validation** split (18 scenes), against no correction and the card-curve A.
 
 **Fixed before any result (students, 2026-12-22):**
 
-- **Success rule.** The new A succeeds if, against today's A, its typical error is smaller at 13–30 and 30–56 px,
+- **Success rule.** The scene-curve A succeeds if, against the card-curve A, its typical error is smaller at 13–30 and 30–56 px,
   its bias is closer to zero, and it is no more than 0.3 px worse at 2–13 px. Typical error is the median over runs
   of each run's median |r − r\*|, on patches valid in all three outputs. The few patches above 56 px (cameras 0–1
   reach r\* ≈ 66 px) are not judged. Large blur belongs to Phase 6 (decision of 2026-12-22).
@@ -314,7 +316,7 @@ The trial used cameras 0 and 1, as every Phase 3 fit does now. It was scored by 
 
 | Fit | 2–13 px | 13–30 px | 30–56 px |
 | --- | --- | --- | --- |
-| Today's A (cards) | 1.38 (+0.77) | 2.37 (+1.27) | 5.60 (+4.56) |
+| Card-curve A | 1.38 (+0.77) | 2.37 (+1.27) | 5.60 (+4.56) |
 | 1b: each run equal per bin, isotonic | 2.27 (−1.26) | 2.90 (−1.11) | 4.68 (−0.65) |
 | 1b, with each (run, bin) reduced to its median | 2.02 (−1.07) | 2.91 (−0.89) | 4.60 (−0.64) |
 | 1a: each patch equal, per-bin medians | 1.22 (+0.22) | 2.68 (+0.11) | 4.52 (−1.08) |
@@ -324,8 +326,8 @@ The trial used cameras 0 and 1, as every Phase 3 fit does now. It was scored by 
   2–13 px (0.6–0.9 px worse, against 0.3 allowed). The cause is the weighting itself, not the mean-vs-median question:
   reducing each run's bin to its median barely helps. A likely reason: runs with few patches in a bin are mostly small
   objects and edges, where readings run high. 1b gives each of them a full vote.
-- **With 1a (each patch equal) the bias is close to zero,** and it beats today's A at 2–13 and 30–56 px. At 13–30 px
-  it is worse than today's A (2.68 against 2.37 px), so 1a would also fail the rule, by its first condition. In this
+- **With 1a (each patch equal) the bias is close to zero,** and it beats the card-curve A at 2–13 and 30–56 px. At 13–30 px
+  it is worse than the card-curve A (2.68 against 2.37 px), so 1a would also fail the rule, by its first condition. In this
   estimate no variant passes the rule. It is only an estimate: it scores each curve on the uncorrected outputs, not
   in a closed loop.
 - **The join at the top jumps.** The last bin with ≥ 5 runs (D 32–33) reads high. The card curve gets scaled by 1.49
@@ -354,11 +356,97 @@ error in px (bias in brackets):
 | | 2–13 px | 13–30 px | 30–56 px | 56+ px (not judged) |
 | --- | --- | --- | --- | --- |
 | No correction | 1.24 (+1.24) | 3.62 (+3.62) | 10.99 (+10.99) | 15.84 (+15.50) |
-| Today's A | 1.33 (+0.82) | 2.42 (+1.74) | 8.38 (+5.54) | 8.99 (+7.61) |
+| Card-curve A | 1.33 (+0.82) | 2.42 (+1.74) | 8.38 (+5.54) | 8.99 (+7.61) |
 | New A (1a) | 1.13 (−0.23) | 1.92 (−0.52) | 5.31 (−0.80) | 6.72 (+2.11) |
 
-On paper the new A passes all three parts of the rule on the validation runs. The 5-fold estimate on the train split
+On paper the scene-curve A passes all three parts of the rule on the validation runs. The 5-fold estimate on the train split
 did not pass at 13–30 px (2.68 against 2.37), so the two estimates disagree there. The closed loop decides.
+
+### The closed loop on the validation scenes (done 2026-12-22)
+
+`bash jobs/phase3_refit.sh` rendered the 36 validation runs (18 scenes x cameras 0-1, untiled, seed as collected)
+with the card-curve A and the scene-curve A; the no-correction run is the collected one. A one-scene check first
+showed the re-rendered no-correction images identical to the collected ones (maximum pixel difference 0), so the
+loop reproduces the collection. `python scripts/analyze_val_loop.py` scores the 10,772 patches that are valid in
+all three outputs, one vote per run in each band. Typical error in px (bias in brackets); the geometry is the
+wanted map's, so every method is judged on the same patches:
+
+| Wanted blur | Runs | No correction | Card-curve A | Scene-curve A |
+| --- | --- | --- | --- | --- |
+| 2-13 px | 21 | 1.24 (+1.24) | 0.79 (+0.58) | 0.69 (-0.13) |
+| 13-30 px | 24 | 3.62 (+3.62) | 2.24 (+1.92) | 1.69 (+0.44) |
+| 30-56 px | 23 | 10.90 (+10.90) | 7.39 (+6.02) | 3.75 (+0.50) |
+| 56+ px (not judged) | 5 | 14.88 (+14.88) | 8.54 (+8.33) | 5.21 (-1.84) |
+
+**Verdict on the rule fixed on 2026-12-22: the scene-curve A passes all three parts.** At 13-30 px its typical error
+is 1.69 against 2.24 px, with the bias closer to zero (+0.44 against +1.92). At 30-56 px it is 3.75 against 7.39 px
+(bias +0.50 against +6.02). At 2-13 px it is 0.10 px better, not worse. Against no correction the error at 30-56 px
+falls by about two thirds (10.90 to 3.75 px).
+
+- **The prediction was cautious.** Scored on the uncorrected outputs it gave 1.92 / 5.31 px at 13-30 / 30-56 px;
+  the closed loop gives 1.69 / 3.75. The 5-fold estimate on the train split had not passed at 13-30 px, and the
+  closed loop on unseen scenes does, so that estimate was the pessimistic one.
+- **What is left** (3.75 px at 30-56 px, +0.44 px bias at 13-30 px) differs from scene to scene. That is what a
+  content-aware Correction B has to remove, and it is the number B has to beat in Phase 4.
+- **Per the rule, the scene-curve A becomes the untiled A** for Phases 4 and 5 (B's base, and the "A" row of the
+  untiled final table). The card-curve A stays in the tables as the earlier version.
+- The 56+ px band has 5 runs and is shown, not judged (Phases 3-5 stay below 56 px).
+
+Figure: `reports/figures/phase3_val_loop.png` (measured against wanted blur, one dot per run and 4 px band of r*).
+
+## Step 7: tiled, three versions of Correction A
+
+**Decided 2026-12-22 (students): build both ideas and benchmark all of them.** In tiled mode Phase 5 compares five
+methods: no correction, the card-curve A, the tile-aware A, A with anchors, and B. All three A's are judged on the 4
+calibration scenes x 6 lens settings, tiled, against tiled no correction (4.48 px mean error).
+
+| Method | What it does | Code |
+| --- | --- | --- |
+| Card-curve A (`A_tiled`) | inverts the tiled card curve, `reports/response/response_texture_c.json` | `correct_A` |
+| A with anchors (`A_anchor`) | the same, plus a sharp window (D = 0) in each of the 9 tiles, placed where the wanted blur is lowest, so the tile rule's condition holds | `correct_A_anchor`, `tiles.place_anchors` |
+| Tile-aware A (`A_tileaware`) | blur from D and the tile's lowest D: one monotone curve per band of q = lowest D / own D (below 0.3, 0.3-0.7, 0.7-1.1), mixed linearly in q; inverted tile by tile | `TileModel`, `correct_A_tile_aware` |
+
+**Choices (students, 2026-12-22, before any result):**
+- **Anchor placement:** the lowest wanted blur in each tile. Patches under a window still count in the blur error,
+  and the image cost is reported next to it (SSIM and PSNR against Blender's GT around the windows; LPIPS comes with
+  `metrics.py` in Phase 5).
+- **Tile model:** one curve per band, as above (not boosted trees: it has to be inverted, and it has to be readable).
+  It is fitted on calibration readings only: the 24 tiled closed-loop runs without correction, the Phase 2 tiled
+  grid and constant maps (D <= 40), and the 8 gap runs, with every reading's D map rebuilt exactly.
+- **Success rule, the same as untiled, fixed before any result:** against tiled no correction, a smaller typical error
+  at 13-30 and 30-56 px, a bias closer to zero, and no more than 0.3 px worse at 2-13 px. Every A is reported
+  whether it passes or not.
+- **Tiled B's base:** decided after this step.
+
+**Size of the anchor window, a rule fixed before the anchor test** (`scripts/anchor_test.py`): D = 12 everywhere on
+the brick card (card_01), windows of 16, 32, 64 and 128 px at the tile centres, and a reference without windows,
+measured the same way (64 px patches, stride 32). On the patches that do not touch a window and have confidence
+>= 0.7, the smallest size where at least 90% are blurred (r > 3.5 px) and the median r is within 15% of the tiled
+card curve at D = 12. If no size passes, 128 px is used and the result is reported as it is.
+
+**Built** (no GPU used so far): `src/bokehfid/tiles.py` (tile geometry from Genfocus's own formula, the tiles'
+lowest D blended as BokehNet blends tiles, anchor windows), the three corrections in `correction.py`,
+`scripts/anchor_test.py`, `scripts/fit_tile_model.py`, the new `tiled_A` part of `scripts/closed_loop_calib.py`
+(opt-in: `--only tiled_A`), the tiled tables of `scripts/analyze_closed_loop.py`, and `jobs/phase3_tiled.sh`. Tests:
+`tests/test_tiles.py`, `test_anchor_test.py`, `test_fit_tile_model.py` and additions to `test_closed_loop_calib.py`.
+
+**Two things found while building it:**
+- **The tile-aware solve is a fixed-point iteration and the first version oscillated.** Taking q from the previous
+  round's own D made a pixel with a big D look like it sat in a "sharp" tile, so it overshot on the next round. The
+  solve now holds each tile's lowest D fixed and finds every pixel's D with q = lowest / D inside the solve. It settles
+  geometrically (about 5 rounds on a model fitted from real readings, about 12 on a harsh synthetic one), so the loop
+  stops on a tolerance, not after a fixed 5. A lookup table over (wanted blur, tile lowest D) makes a round cost
+  about 0.5 s instead of 8 s.
+- **The tile analysis' "1.2 px" was not stable.** The held-out median for the tile-aware row moved between 1.1 and
+  1.4 px when the tile minima changed by 1e-15. The mean, 2.1 px, did not move. The script now rounds them
+  (`reports/experiments/tiled_correction_analysis.md`).
+
+**What the model cannot see:** its tile statistic is the 2nd percentile of D in the tile, which a small anchor
+(under about 75 px) does not move. So the model says nothing about anchors; whether a window really lifts the tile
+rule is what the anchor test measures.
+
+**Still to run:** the anchor test (picks the window size), the model fit on the cluster (needs the depth of all four
+scenes), and the tiled closed loop (72 runs). Commands: [todo.md](../todo.md).
 
 ## Decisions we made
 

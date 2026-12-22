@@ -36,7 +36,7 @@ runai-bgu submit python -n <job-name> -c 8 -m 64Gi -g 1 --conda bokehfid --backo
 ## 2. Untiled
 
 **Correction A** (Phase 3 Step 6; details in [phase3.md](checkpoints/phase3.md), Step 6)
-- [x] Decided: refit on the train split. Success rule fixed (the new A must beat today's A at 13–30 and 30–56 px,
+- [x] Decided: refit on the train split. Success rule fixed (the scene-curve A must beat the card-curve A at 13–30 and 30–56 px,
       with its bias closer to 0, and be no more than 0.3 px worse at 2–13 px).
 - [x] Claude: fit, validation closed loop and scoring scripts written and tested (no GPU).
 - [x] collect-c sent (camera 2, D 33–100, 120 runs, about 2.2 GPU-hours).
@@ -57,14 +57,14 @@ runai-bgu submit python -n <job-name> -c 8 -m 64Gi -g 1 --conda bokehfid --backo
   scp "stavhad@bhn20:bokehfid/data/collect_large/*" data/collect_large/
   ```
 - [x] **Decided 2026-12-22: weighting 1a**, every patch equal, through the median of each bin of D. In the trial
-      (5-fold, train split) it was the only option without bias: 1.22 / 2.68 / 4.52 px against today's A 1.38 / 2.37 /
+      (5-fold, train split) it was the only option without bias: 1.22 / 2.68 / 4.52 px against the card-curve A 1.38 / 2.37 /
       5.60. The rule stays as fixed.
 - [x] ~~Decide: the join above the data~~ and ~~the 56+ px band~~: no longer needed, since Phases 3–5 stay below 56 px.
       The join is revisited in Phase 6 with collect-c.
 - [x] Claude: fit the final curve on cameras 0–1 (`--weights patch_median`) and print the prediction for the
       validation runs (in phase3.md). On paper it passes the rule there; the closed loop decides.
 - [ ] Commit and push (the job's `git pull` needs the new curve).
-- [ ] **Validation loop, one scene first** (6 runs, about 7 min), and look at it:
+- [x] **Validation loop, one scene first** (6 runs, about 7 min), and look at it. Done 2026-12-22: the re-rendered no-correction images are identical to the collected ones; then the full loop (36 val runs) ran and was scored: the scene-curve A passes the rule (`reports/checkpoints/phase3.md`).
 
   ```bash
   runai-bgu submit python -n refit-val-one -c 8 -m 64Gi -g 1 --conda bokehfid --backoff-limit 0 -- "cd ~/bokehfid && git pull && source jobs/env.sh && bash jobs/phase3_refit.sh --count 1 --check-none"
@@ -105,7 +105,7 @@ runai-bgu submit python -n <job-name> -c 8 -m 64Gi -g 1 --conda bokehfid --backo
   ```bash
   scp -r stavhad@bhn20:bokehfid/runs/phase4/train runs/phase4/
   ```
-- [ ] Compare B with the new A on the validation scenes. B has to win.
+- [ ] Compare B with the scene-curve A on the validation scenes. B has to win.
 
 ## 3. Tiled
 
@@ -116,14 +116,61 @@ unreliable, and 20 of our 25 planes in such tiles want less than 20 px
 **Decided 2026-12-22: build both tiled corrections, and benchmark all of them.** Phase 5, tiled mode, compares five
 methods: no correction, Correction A (the tiled card curve, inverted), the tile-aware A, A with anchors, and Correction B.
 
-- [ ] **You:** answer Claude's proposals (anchor placement, the tile-aware model and its inversion, the success rule,
-      what B builds on). Before any result they affect.
-- [ ] **Claude:** write the anchor test (D = 12 on brick, sharp spots of 16, 32, 64 and 128 px). It now sets the spot
-      size, rather than choosing between the two ideas. Send one run, look at it, then the rest (about 12 GPU-minutes).
-- [ ] **Claude:** build the anchor A and the tile-aware A, with tests.
-- [ ] Closed loop on the 4 calibration scenes, tiled, 6 lens settings: plain A, tile-aware A and anchor A (72 runs,
-      about 3 GPU-hours; tiled no correction is already measured). One scene first.
-- [ ] Compare with no correction (4.5 px mean error) and untiled (1.5 px).
+- [x] **You:** answered Claude's proposals (anchors at the lowest wanted blur; one curve per band of q; the same
+      success rule as untiled; B's base decided after this step). Details: [phase3.md](checkpoints/phase3.md), Step 7.
+- [x] **Claude:** wrote the code, with tests: the anchor test, the tile-model fit, the three tiled A's, the closed
+      loop, the analysis and `jobs/phase3_tiled.sh`. Commit and push first (the job's `git pull` needs it).
+- [ ] **Anchor test, the reference and the smallest window first** (2 runs, about 6 min), and look at `sheet.png`:
+
+  ```bash
+  runai-bgu submit python -n anchor-one -c 8 -m 64Gi -g 1 --conda bokehfid --backoff-limit 0 -- "cd ~/bokehfid && git pull && source jobs/env.sh && bash jobs/phase3_tiled.sh anchor --size 0 --size 16"
+  ```
+
+  Then the other three sizes (about 9 min):
+
+  ```bash
+  runai-bgu submit python -n anchor-rest -c 8 -m 64Gi -g 1 --conda bokehfid --backoff-limit 0 -- "cd ~/bokehfid && git pull && source jobs/env.sh && bash jobs/phase3_tiled.sh anchor"
+  ```
+
+  ```bash
+  scp -r stavhad@bhn20:bokehfid/runs/phase3/anchor_test runs/phase3/
+  ```
+
+  The window size follows from the rule in phase3.md (`summary.json` says which). Tell Claude the size.
+- [ ] **Tile model** (no GPU work, needs the depth of all four scenes, so it runs on the cluster; a minute or two).
+      It can run while the anchor test runs:
+
+  ```bash
+  runai-bgu submit python -n tile-model -c 8 -m 64Gi -g 1 --conda bokehfid --backoff-limit 0 -- "cd ~/bokehfid && git pull && source jobs/env.sh && bash jobs/phase3_tiled.sh fit"
+  ```
+
+  ```bash
+  scp stavhad@bhn20:bokehfid/runs/phase3/response/tile_model.json runs/phase3/response/
+  scp stavhad@bhn20:bokehfid/runs/phase3/tile_model.png runs/phase3/
+  ```
+
+  Look at `tile_model.png` (three bands; does the "nothing sharp" band bend away from r = 2D?) and at the held-out
+  numbers in the log: the same measure as in the tile analysis, where a boosted-tree model reached 2.1 px mean
+  error against 3.4 px for D alone. This model has to be about as good, or it is not worth inverting.
+- [ ] **Closed loop, one scene first** (18 runs, about 40 min), with the anchor size (here 64: use the real one):
+
+  ```bash
+  runai-bgu submit python -n tiled-one -c 8 -m 64Gi -g 1 --conda bokehfid --backoff-limit 0 -- "cd ~/bokehfid && git pull && source jobs/env.sh && bash jobs/phase3_tiled.sh loop --scene texture_00 --anchor-px 64"
+  ```
+
+  Then the rest (54 runs, about 2 GPU-hours), and the analysis:
+
+  ```bash
+  runai-bgu submit python -n tiled-all -c 8 -m 64Gi -g 1 --conda bokehfid --backoff-limit 0 -- "cd ~/bokehfid && git pull && source jobs/env.sh && bash jobs/phase3_tiled.sh loop --anchor-px 64 && bash jobs/phase3_tiled.sh analyze"
+  ```
+
+  ```bash
+  scp stavhad@bhn20:bokehfid/runs/phase3/closed_loop.csv runs/phase3/
+  scp -r stavhad@bhn20:bokehfid/runs/phase3/closed_loop runs/phase3/
+  scp stavhad@bhn20:bokehfid/runs/phase3/phase3_tiled_closed_loop.png reports/figures/
+  ```
+- [ ] Judge each tiled A against the rule (the analysis prints the verdict), compare with no correction (4.5 px mean
+      error) and untiled (1.5 px).
 
 The tiled B:
 

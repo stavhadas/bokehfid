@@ -15,12 +15,18 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+import sys
+
 import numpy as np
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "src"))
+
+from bokehfid import tiles  # noqa: E402
+
 OUT = ROOT / "reports/figures/tiled_rule.png"
-TILE, STARTS, CELL = 512, (0, 448, 512), 8  # px: as in Genfocus's flux.py at 1024 px
+CELL = tiles.CELL_PX  # D below has one value per CELL px
 K_F18 = 39.5  # px*m, our 50 mm lens at f/1.8
 PLANE = ["scene", "config", "object"]
 GROUPS = (("tile holds something sharp", -0.1, 0.3, "#1baf7a", "o"),
@@ -28,24 +34,10 @@ GROUPS = (("tile holds something sharp", -0.1, 0.3, "#1baf7a", "o"),
           ("nothing sharp in the tile", 0.7, 1.1, "#e34948", "s"))
 
 
-def weight(x, start):
-    """Blending weight of a tile at pixel x (Genfocus: exp(-t^2), t from -2 to 2)."""
-    if not 0 <= x - start < TILE:
-        return 0.0
-    return float(np.exp(-np.interp((x - start) / 16 - 0.5, range(32), np.linspace(-2, 2, 32))**2))
-
-
-def tile_min(D, x, y):
-    """Lowest D in the tiles over pixel (x, y). ``D`` has one value per CELL px."""
-    weights, lowest = [], []
-    for top in STARTS:
-        for left in STARTS:
-            w = weight(x, left) * weight(y, top)
-            if w > 0:
-                part = D[top // CELL:(top + TILE) // CELL, left // CELL:(left + TILE) // CELL]
-                weights.append(w)
-                lowest.append(np.percentile(part, 2))
-    return float(np.average(lowest, weights=weights))
+def tile_min(D, xs, ys):
+    """Lowest D in the tiles over pixels (xs, ys), blended. ``D`` has one value per CELL px."""
+    lowest = tiles.blend(tiles.lowest_per_tile(np.kron(D, np.ones((CELL, CELL)))), xs, ys)
+    return np.round(lowest, 9)  # rounding noise (1e-15) would otherwise move the boosted trees
 
 
 def loop_patches() -> pd.DataFrame:
@@ -62,8 +54,7 @@ def loop_patches() -> pd.DataFrame:
             columns = slice(int(max(plane.patch_x.min() - 40, 0) // CELL),
                             int((plane.patch_x.max() + 104) // CELL))
             D[rows, columns] = plane.D.iloc[0]
-        parts.append(run.assign(lowest=[tile_min(D, x + 32, y + 32)
-                                        for x, y in zip(run.patch_x, run.patch_y)]))
+        parts.append(run.assign(lowest=tile_min(D, run.patch_x + 32, run.patch_y + 32)))
     data = pd.concat(parts)
     return data[data.r.notna() & (data.confidence >= 0.7)].reset_index(drop=True)
 
@@ -80,7 +71,7 @@ def probe_cells() -> pd.DataFrame:
         near = [np.abs(centers[:, None] - axis.values).argmin(1) for axis in (grid.index,
                                                                               grid.columns)]
         D = grid.values[near[0]][:, near[1]]
-        parts.append(run.assign(lowest=[tile_min(D, x, y) for x, y in zip(run.x, run.y)]))
+        parts.append(run.assign(lowest=tile_min(D, run.x, run.y)))
     data = pd.concat(parts)
     return data[(data.status == "ok") & (data.confidence >= 0.7) & (data.D <= 40)]
 

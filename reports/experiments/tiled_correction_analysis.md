@@ -41,8 +41,12 @@ misses is an estimate of the error that a correction with the same information w
 | --- | --- | --- |
 | none (no correction) | 2.6 px | 4.5 px |
 | D alone: the best case for A | 2.6 px | 3.4 px |
-| D and the lowest D in the tile | 1.2 px | 2.1 px |
+| D and the lowest D in the tile | 1.1 px | 2.1 px |
 | *for comparison: simply running untiled* | *1.0 px* | *1.5 px* |
+
+The median for the tile-aware row is not stable to the second digit: with 68 planes and a boosted-tree model it moved
+between 1.1 and 1.4 px when the tile minima changed by 1e-15 (rounding). The script now rounds them (9 decimals) and
+gives 1.1. The mean, 2.1 px, did not move.
 
 ## 3. What is still uncertain
 

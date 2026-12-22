@@ -24,11 +24,19 @@ Background: [paper.md](paper.md). Next jobs and their commands: [todo.md](todo.m
 
 ## Tuesday, 22 December
 
+### Result: the scene-curve A passes on the validation scenes (Phase 3 Step 6)
+
+- The 36-run validation loop (untiled) is scored. Typical error in px (bias), none / card-curve A / scene-curve A:
+  2-13 px 1.24 / 0.79 / 0.69; 13-30 px 3.62 / 2.24 / 1.69 (bias +0.44); 30-56 px 10.90 / 7.39 / 3.75 (bias +0.50).
+- It passes all three parts of the rule fixed beforehand, so it is the untiled A for Phases 4 and 5. The earlier
+  prediction (1.92 and 5.31 px) was cautious. The 3.75 px left at 30-56 px is what B has to beat.
+- Figure: `reports/figures/phase3_val_loop.png`. Notion Phase 3 Step 6 is marked done.
+
 ### Decisions
 
 - **Untiled Correction A gets refitted on the training scenes** (Phase 3 Step 6). The fit uses only the train split.
   The validation scenes check it in a closed loop.
-- **The success rule, fixed before any result:** the new A must beat today's A at 13–30 and 30–56 px of wanted blur,
+- **The success rule, fixed before any result:** the scene-curve A must beat the card-curve A at 13–30 and 30–56 px of wanted blur,
   with its bias closer to zero, and be no more than 0.3 px worse at 2–13 px.
 - **Weighting for the untiled refit: 1a**, every patch counts equally, each bin of D reduced to its median. It was the
   only option without bias in the trial fit.
@@ -51,14 +59,19 @@ Background: [paper.md](paper.md). Next jobs and their commands: [todo.md](todo.m
 
 - **A trial fit found a problem with our weighting choice** (cameras 0–1, checked on the train split only). Giving
   each run one vote per range of D makes the curve ask for too much blur at small D: typical error at 2–13 px 2.27 px,
-  against 1.38 for today's A. Counting every patch equally removes that bias (1.22 px). In this estimate, though, no
-  version beats today's A at 13–30 px. The weighting is open again: see [todo.md](todo.md).
+  against 1.38 for the card-curve A. Counting every patch equally removes that bias (1.22 px). In this estimate, though, no
+  version beats the card-curve A at 13–30 px. The weighting is open again: see [todo.md](todo.md).
 - **The final untiled refit (1a) is fitted.** Scored on the validation runs' uncorrected outputs (not yet a closed
-  loop), typical error at 2–13 / 13–30 / 30–56 px: new A 1.13 / 1.92 / 5.31 px, today's A 1.33 / 2.42 / 8.38 px. On
+  loop), typical error at 2–13 / 13–30 / 30–56 px: scene-curve A 1.13 / 1.92 / 5.31 px, the card-curve A 1.33 / 2.42 / 8.38 px. On
   paper that passes the success rule; the closed loop on the validation scenes (72 runs) is the real test.
 
 ### Built
 
+- **Step 7 code, tiled (nothing run on the cluster yet):** the anchor A and the tile-aware A, with their tests
+  (`src/bokehfid/tiles.py`, `correction.py`), the anchor test, the tile-model fit, the tiled part of the closed loop,
+  the tiled tables of the analysis, and `jobs/phase3_tiled.sh`. The tile-aware solve had to be rebuilt once: the first
+  version oscillated, because a pixel with a big D looked like it sat in a "sharp" tile. It now settles in about 5 rounds.
+  The old tile analysis' "1.2 px" turned out to be unstable (1.1 to 1.4 px, from rounding); the mean, 2.1 px, is stable.
 - `src/bokehfid/refit.py`, `scripts/refit_untiled_A.py`, `scripts/closed_loop_val.py` with `jobs/phase3_refit.sh`,
   `scripts/analyze_val_loop.py`, and tests (including collect → loop → score with a fake BokehNet). The camera and
   the blur measurement moved into `correction_data.py`, so the collection and the loop use the same code.
