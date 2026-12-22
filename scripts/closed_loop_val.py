@@ -26,6 +26,13 @@ checkpoint of train_correction.py --kind forward:
         --out runs/phase4/val_loop_fwd --count 1
 (normally through jobs/phase4_forward_loop.sh). Its JSON records how the inversion went.
 
+--tiled runs the same loop with tiled BokehNet (the upstream default), on the tiled collection
+data/collect_tiled. "none" is the collected tiled run. Methods: A_tile, the tile-aware A (Phase 3's tile
+model, reports/response/tile_model.json, started from the tiled card curve), which is B's base and the
+A to beat; A_card, the tiled card-curve A; and B_fwd, the tiled forward model built on that tile model
+(train_correction.py --kind forward --data data/collect_tiled). Output: runs/phase4/val_loop_tiled.
+Normally through jobs/phase4_tiled_loop.sh. The inverse B is untiled only.
+
 Writes runs/phase3/val_loop/<run>_<method>.{png,npz,json}, the JSON last (it marks the run done).
 The .npz holds the readings and the *wanted* map (D_mean_grid, D_std_grid, D_signed_256: same for
 every method, so that the depth rules for valid patches don't change with the correction), plus
@@ -45,28 +52,33 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "src"))
 
 from bokehfid import correction_data as cd  # noqa: E402
-from bokehfid.correction import correct_A, correct_B, correct_B_forward, correct_none  # noqa: E402
+from bokehfid.correction import (  # noqa: E402
+    TileModel, correct_A, correct_A_tile_aware, correct_B, correct_B_forward, correct_none,
+)
 from bokehfid.io import save_png, save_run_meta  # noqa: E402
 from bokehfid.maps import load_scene  # noqa: E402
 from bokehfid.response import ResponseCurve  # noqa: E402
 
 CURVES = {"A_card": REPO_ROOT / "reports/response/response_texture_untiled_c.json",
           "A_train": REPO_ROOT / "reports/response/response_texture_untiled_train_c.json"}
+TILED_CURVES = {"A_card": REPO_ROOT / "reports/response/response_texture_c.json"}
+TILE_MODEL = REPO_ROOT / "reports/response/tile_model.json"
+TILED_METHODS = ("A_card", "A_tile", "B_fwd")
 
 
-def load_curve(path) -> ResponseCurve:
+def load_curve(path, tiled: bool = False) -> ResponseCurve:
     curve = ResponseCurve.from_json(path)
-    if curve.option != "c" or curve.meta.get("tiled") is not False:
-        raise ValueError(f"{path}: need option c measured without tiles")
+    if curve.option != "c" or curve.meta.get("tiled") is not tiled:
+        raise ValueError(f"{path}: need option c measured {'with' if tiled else 'without'} tiles")
     return curve
 
 
-def make_renderer(steps: int):
+def make_renderer(steps: int, tiled: bool = False):
     """f(aif, D, seed) -> (output, info). Loads the model; torch is imported only here."""
     from bokehfid.genfocus_wrapper import load_pipeline, run_bokeh
 
     pipe = load_pipeline()
-    return lambda aif, D, seed: run_bokeh(pipe, aif, D, seed=seed, steps=steps, tiled=False,
+    return lambda aif, D, seed: run_bokeh(pipe, aif, D, seed=seed, steps=steps, tiled=tiled,
                                           return_info=True)
 
 
@@ -84,14 +96,20 @@ B_CHECKPOINT = REPO_ROOT / "runs/phase4/train/tv0_s0/best.pt"
 B_METHODS = ("B", "B_fwd")  # the first B (inverse) and its second form (forward model)
 
 
-def load_b(path: Path, curve: ResponseCurve, method: str = "B"):
-    """(network, saved dict) of Correction B. It must rest on the same curve as A_train."""
+def load_b(path: Path, curve: ResponseCurve, method: str = "B",
+           tile_model: TileModel | None = None):
+    """(network, saved dict) of Correction B. It must rest on the same curve as A (A_train untiled,
+    the tiled card curve and ``tile_model`` tiled)."""
+    tiled = tile_model is not None
     if method == "B_fwd":
         from bokehfid.forward_net import load_checkpoint
 
         model, saved = load_checkpoint(path)
-        if saved["tiled"]:
-            raise ValueError(f"{path} is a tiled forward model; this loop is untiled")
+        if saved["tiled"] != tiled:
+            raise ValueError(f"{path} is a {'tiled' if saved['tiled'] else 'untiled'} forward model; "
+                             f"this loop is {'tiled' if tiled else 'untiled'}")
+        if tiled and saved["tile_model"] != tile_model.to_dict():
+            raise ValueError(f"{path} was trained on another tile model than the one A uses")
     else:
         from bokehfid.correction_net import load_checkpoint
 
@@ -111,8 +129,14 @@ def make_plan(runs: list[dict], count: int | None, check_none: bool,
             for run in runs if run["scene"] in scenes for method in methods]
 
 
-def one_run(scene: dict, run: dict, source: dict, curves: dict, render, b=None):
-    """(output, arrays, meta) of one corrected run. ``b`` is (network, saved dict) for B or B_fwd."""
+def one_run(scene: dict, run: dict, source: dict, curves: dict, render, b=None, tile_model=None):
+    """(output, arrays, meta) of one corrected run. ``b`` is (network, saved dict) for B or B_fwd.
+
+    ``tile_model`` makes it a tiled run: ``curves`` is then {"A_card": the tiled card curve}.
+    """
+    tiled = tile_model is not None
+    base = "A_card" if tiled else "A_train"  # the curve B rests on
+    paths = TILED_CURVES if tiled else CURVES
     camera, signed = cd.camera_maps(scene["depth_planar"], run["scene"], run["camera"])
     if not np.isclose(camera["K"], source["K"], rtol=1e-6):
         raise ValueError(f"{run['source']}: camera K {camera['K']} differs from the collected "
@@ -125,8 +149,9 @@ def one_run(scene: dict, run: dict, source: dict, curves: dict, render, b=None):
         D = correct_B(model, r_star, scene["aif"], curves["A_train"], saved["r_max"])
     elif method == "B_fwd":
         model, saved = b
-        D, inversion = correct_B_forward(model, r_star, scene["aif"], curves["A_train"],
-                                         saved["r_max"])
+        D, inversion = correct_B_forward(model, r_star, scene["aif"], curves[base], saved["r_max"])
+    elif method == "A_tile":
+        D, tile_info = correct_A_tile_aware(r_star, tile_model, curves["A_card"])
     elif method == "none":
         D = correct_none(r_star)
     else:
@@ -137,16 +162,24 @@ def one_run(scene: dict, run: dict, source: dict, curves: dict, render, b=None):
               "D_256": cd.area_average(D), "D_signed_256": cd.area_average(signed), **readings,
               "D_mean_grid": cd.to_grid(wanted), "D_std_grid": cd.grid_std(wanted),
               "D_asked_grid": cd.to_grid(D)}
-    curve_name = "A_train" if method in B_METHODS else method
-    meta = {**run, "split": "val", **camera, "tiled": False, "image_px": scene["aif"].shape[0],
+    curve_name = base if method in B_METHODS or method == "A_tile" else method
+    meta = {**run, "split": "val", **camera, "tiled": tiled, "image_px": scene["aif"].shape[0],
             **settings, "bokehnet": info,
-            "curve": None if method == "none" else str(CURVES[curve_name].relative_to(REPO_ROOT)),
+            "curve": None if method == "none" else str(paths[curve_name].relative_to(REPO_ROOT)),
             "curve_meta": None if method == "none" else curves[curve_name].meta}
     if method in B_METHODS:
-        arrays["D_A_256"] = cd.area_average(correct_A(r_star, curves["A_train"]))
+        # The map B started from: A, or tiled the tile-aware A (the inversion already built it).
+        D_A = inversion["D_A"] if tiled else correct_A(r_star, curves["A_train"])
+        arrays["D_A_256"] = cd.area_average(D_A)
         meta[method] = {key: saved[key] for key in ("epoch", "lam_tv", "r_max")}
     if method == "B_fwd":
         meta["inversion"] = {key: inversion[key] for key in ("rounds", "settled", "at_cap")}
+        if tiled:
+            meta["inversion"]["A_settled"] = inversion["A_info"]["settled"]
+    if tiled and method != "none":
+        meta["tile_model"] = str(TILE_MODEL.relative_to(REPO_ROOT))
+    if method == "A_tile":
+        meta["tile_aware"] = {key: tile_info[key] for key in ("iters", "settled")}
     return out, arrays, meta
 
 
@@ -175,15 +208,33 @@ def main(argv=None):
     parser.add_argument("--check-none", action="store_true",
                         help="also render the uncorrected run again, to compare with the collected")
     parser.add_argument("--steps", type=int, default=28)
-    parser.add_argument("--methods", nargs="+", choices=[*CURVES, *B_METHODS],
-                        help="what to run (default: the A curves; B is Phase 4 Step 7, B_fwd its "
-                        "second form)")
-    parser.add_argument("--b-checkpoint", type=Path, default=B_CHECKPOINT,
-                        help="Correction B, from scripts/train_correction.py")
+    parser.add_argument("--methods", nargs="+", choices=[*CURVES, "A_tile", *B_METHODS],
+                        help="what to run (default: the A curves, tiled: A_tile; B is Phase 4 "
+                        "Step 7, B_fwd its second form)")
+    parser.add_argument("--tiled", action="store_true",
+                        help="tiled BokehNet, on data/collect_tiled (methods A_card, A_tile, B_fwd)")
+    parser.add_argument("--tile-model", type=Path, default=TILE_MODEL, help="with --tiled")
+    parser.add_argument("--b-checkpoint", type=Path,
+                        help="Correction B, from scripts/train_correction.py (default: "
+                        "runs/phase4/train/tv0_s0/best.pt, tiled fwd_tiled_s0)")
     parser.add_argument("--scene-root", type=Path, default=REPO_ROOT / "data/scenes/train")
-    parser.add_argument("--collected", type=Path, default=REPO_ROOT / "data/collect_wide")
-    parser.add_argument("--out", type=Path, default=REPO_ROOT / "runs/phase3/val_loop")
+    parser.add_argument("--collected", type=Path,
+                        help="default: data/collect_wide, tiled data/collect_tiled")
+    parser.add_argument("--out", type=Path,
+                        help="default: runs/phase3/val_loop, tiled runs/phase4/val_loop_tiled")
     args = parser.parse_args(argv)
+    tiled = args.tiled
+    if tiled:
+        if set(args.methods or ["A_tile"]) - set(TILED_METHODS):
+            parser.error(f"tiled runs support only {', '.join(TILED_METHODS)}")
+        args.methods = args.methods or ["A_tile"]
+    elif "A_tile" in (args.methods or []):
+        parser.error("A_tile is a tiled method: add --tiled")
+    args.collected = args.collected or REPO_ROOT / "data" / ("collect_tiled" if tiled else "collect_wide")
+    args.out = args.out or (REPO_ROOT / "runs/phase4/val_loop_tiled" if tiled
+                            else REPO_ROOT / "runs/phase3/val_loop")
+    args.b_checkpoint = args.b_checkpoint or (REPO_ROOT / "runs/phase4/train/fwd_tiled_s0/best.pt"
+                                              if tiled else B_CHECKPOINT)
 
     sources = {run["run_id"]: run for run in val_runs(args.collected)}
     if not sources:
@@ -203,12 +254,16 @@ def main(argv=None):
         return
     if not todo:
         return
-    curves = {name: load_curve(path) for name, path in CURVES.items()}  # before the model load
+    # Curves and models are loaded before the slow model load.
+    paths = TILED_CURVES if tiled else CURVES
+    curves = {name: load_curve(path, tiled) for name, path in paths.items()}
+    tile_model = TileModel.from_json(args.tile_model) if tiled else None
     wanted_b = sorted({r["method"] for r in todo} & set(B_METHODS))
     if len(wanted_b) > 1:
         sys.exit("run B and B_fwd separately: each needs its own --b-checkpoint and --out")
-    b = load_b(args.b_checkpoint, curves["A_train"], wanted_b[0]) if wanted_b else None
-    render = make_renderer(args.steps)
+    b = (load_b(args.b_checkpoint, curves["A_card" if tiled else "A_train"], wanted_b[0], tile_model)
+         if wanted_b else None)
+    render = make_renderer(args.steps, tiled)
 
     failed, seconds, scene, start = [], [], None, time.perf_counter()
     for number, run in enumerate(todo, 1):
@@ -216,7 +271,8 @@ def main(argv=None):
         try:
             if scene is None or scene["dir"].name != run["scene"]:
                 scene = load_scene(args.scene_root / run["scene"])
-            out, arrays, meta = one_run(scene, run, sources[run["source"]], curves, render, b)
+            out, arrays, meta = one_run(scene, run, sources[run["source"]], curves, render, b,
+                                        tile_model)
             meta["steps"] = args.steps
             if b:
                 meta["b_checkpoint"] = str(args.b_checkpoint)
@@ -242,6 +298,10 @@ def main(argv=None):
             inv = meta["inversion"]
             print(f"   inversion: {inv['rounds']} rounds, {'settled' if inv['settled'] else 'NOT settled'}"
                   f", {inv['at_cap']:.0%} of the map at the cap", flush=True)
+        if run["method"] == "A_tile":
+            aware = meta["tile_aware"]
+            print(f"   tile-aware A: {aware['iters']} rounds, "
+                  f"{'settled' if aware['settled'] else 'NOT settled'}", flush=True)
     print(f"\n{len(todo) - len(failed)} of {len(todo)} runs done in "
           f"{(time.perf_counter() - start) / 60:.0f} min"
           + (f"; FAILED: {', '.join(failed)}" if failed else ""))

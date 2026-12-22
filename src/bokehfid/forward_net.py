@@ -13,6 +13,12 @@ untrained network predicts what A assumes, and inverting it gives A back.
 At use time :func:`invert` looks for the map whose predicted blur is what A promises. It only adds
 a smooth correction to A's full-size map, so depth edges stay as sharp as A's, and the correction
 is capped (students' decision: at most 25% of A's D, at least 1 unit).
+
+Tiled mode (students, 2026-12-22): B starts from the tile-aware A, with the tile model fitted in
+Phase 3 on the calibration scenes (no refit). Then the baseline of F is the tile model's prediction
+for D, given the tiles' lowest D (the network's extra input), instead of g(D), which ignores the
+tile rule, and the inversion starts from the tile-aware A's map. A new network still inverts to
+exactly A.
 """
 
 import numpy as np
@@ -20,6 +26,7 @@ import torch
 from torch import nn
 
 from bokehfid import correction_data as cd
+from bokehfid.correction import Q_MAX, TileModel, correct_A_tile_aware
 from bokehfid.correction_net import UNetSmall
 from bokehfid.response import MAX_D, ResponseCurve, inverse_knots, invert_response
 
@@ -62,13 +69,28 @@ def _interp(x, xs, ys):
 
 
 class ForwardNet(nn.Module):
-    """r_hat = g(D) + scale * UNet(D / 100, image [, tiles' lowest D / 100]), in px, at 256x256."""
+    """r_hat = baseline + scale * UNet(D / 100, image [, tiles' lowest D / 100]), in px, at 256x256.
 
-    def __init__(self, curve: ResponseCurve, tiled: bool = False, base: int = 32, depth: int = 4):
+    The baseline is g(D), what Correction A assumes. A tiled network may take a ``tile_model``
+    (correction.TileModel) instead: then the baseline is the tile model's prediction from D and
+    q = tiles' lowest D / D, which is what the tile-aware A assumes. ``curve`` is the response
+    curve A starts from (the tiled card curve in tiled mode).
+    """
+
+    def __init__(self, curve: ResponseCurve, tiled: bool = False, base: int = 32, depth: int = 4,
+                 tile_model: TileModel | None = None):
         super().__init__()
+        if tile_model is not None and not tiled:
+            raise ValueError("a tile model needs a tiled ForwardNet")
         D, r = g_knots(curve)
         self.register_buffer("D_knots", torch.tensor(D, dtype=torch.float32))
         self.register_buffer("r_knots", torch.tensor(r, dtype=torch.float32))
+        self.tile_model = tile_model
+        if tile_model is not None:
+            for k, (D_k, r_k) in enumerate(tile_model._knots):
+                self.register_buffer(f"band_D{k}", torch.tensor(D_k, dtype=torch.float32))
+                self.register_buffer(f"band_r{k}", torch.tensor(r_k, dtype=torch.float32))
+            self.register_buffer("centres", torch.tensor(tile_model.centres, dtype=torch.float32))
         self.tiled = bool(tiled)
         self.unet = UNetSmall(in_ch=5 if tiled else 4, base=base, depth=depth)
         # Start equal to g (what A assumes): the last layer outputs 0. Same start as the first B.
@@ -79,13 +101,30 @@ class ForwardNet(nn.Module):
     def g(self, D):
         return _interp(D, self.D_knots, self.r_knots)
 
+    def tile_baseline(self, D, tile):
+        """``TileModel.predict`` in torch: one curve of D per band of q, mixed linearly in q."""
+        c = self.centres
+        q = (tile / D.clamp(min=1e-3)).clamp(0.0, Q_MAX).clamp(c[0], c[-1])
+        values = [_interp(D, getattr(self, f"band_D{k}"), getattr(self, f"band_r{k}"))
+                  for k in range(len(c))]
+        out = values[0] + 0.0 * q
+        for k in range(len(c) - 1):
+            part = (q >= c[k]) & (q <= c[k + 1])
+            share = (q - c[k]) / (c[k + 1] - c[k])
+            out = torch.where(part, values[k] + (values[k + 1] - values[k]) * share, out)
+        return out
+
+    def baseline(self, D, tile=None):
+        """What Correction A assumes: g(D), or with a tile model its prediction from D and the tile."""
+        return self.g(D) if self.tile_model is None else self.tile_baseline(D, tile)
+
     def forward(self, D_256, aif_256, tile_256=None):
         """Predicted blur (N, 1, H, W) in px. ``tile_256`` is needed exactly when ``tiled``."""
         if self.tiled != (tile_256 is not None):
             raise ValueError("a tiled ForwardNet needs the tiles' lowest D, an untiled one must not "
                              "get it")
         parts = [D_256 / MAX_D, aif_256] + ([tile_256 / MAX_D] if self.tiled else [])
-        raw = self.g(D_256) + self.scale * self.unet(torch.cat(parts, dim=1))
+        raw = self.baseline(D_256, tile_256) + self.scale * self.unet(torch.cat(parts, dim=1))
         # No negative blur, but keep the gradient (as in CorrectionNet).
         return raw + (raw.clamp(min=0) - raw).detach()
 
@@ -123,7 +162,8 @@ def invert(model: ForwardNet, r_star, aif, curve: ResponseCurve, r_max: float = 
     ``r_star`` (px) and ``aif`` (sRGB in [0, 1], HxWx3) are full size (1024). ``curve`` must be
     the curve the model was built on. Steps:
 
-    1. D_A = Correction A of r_star (full size). A promises the blur g(D_A).
+    1. D_A = Correction A of r_star (full size): the card-curve A, or with a tile model the
+       tile-aware A. A promises the blur the model's baseline gives for D_A.
     2. Keep a correction c at 256 px, start 0. The map is D = D_A + c (enlarged, capped per pixel
        at max(cap_min, cap * D_A), and 0 where r_star > ``r_max``, beyond the blur B was trained
        on), clipped to 0-100.
@@ -132,20 +172,41 @@ def invert(model: ForwardNet, r_star, aif, curve: ResponseCurve, r_max: float = 
        move c by ``damping`` times the difference divided by g's slope (one damped Newton step).
        Stop when c moves by less than ``tol`` anywhere.
 
-    An untrained F predicts g, so it returns A exactly. Returns (D float32, info) with info:
-    rounds, settled, change (largest move of c per round), at_cap (share of the pixels that may
-    move where the correction is at its cap).
+    An untrained F predicts A's baseline, so it returns A exactly. Returns (D float32, info) with
+    info: rounds, settled, change (largest move of c per round), at_cap (share of the pixels that
+    may move where the correction is at its cap), D_A (A's full-size map) and A_info (the
+    tile-aware A's iteration record, None untiled).
     """
     from bokehfid import tiles
 
     r_star = np.asarray(r_star, dtype=np.float32)
-    D_A = invert_response(curve, r_star)
+    if model.tile_model is None:
+        D_A, a_info = invert_response(curve, r_star).astype(np.float32), None
+    else:
+        D_A, a_info = correct_A_tile_aware(r_star, model.tile_model, curve)
     limit = np.maximum(cap_min, cap * D_A)
     limit[r_star > r_max] = 0.0
     limit_256 = cd.area_average(limit)
     aif_256 = torch.from_numpy(cd.area_average(aif).transpose(2, 0, 1)[None].copy())
+
+    def tile_channel(D):
+        return (torch.from_numpy(cd.area_average(tiles.tile_lowest(D)))[None, None]
+                if model.tiled else None)
+
+    def baseline(D_256, tile):
+        with torch.no_grad():
+            return model.baseline(torch.from_numpy(D_256)[None, None], tile)[0, 0].numpy()
+
+    def slope(D_256, tile, h=0.25):
+        """d(baseline)/dD at fixed tile, at least SLOPE_MIN (the tile model can fall with D)."""
+        if model.tile_model is None:
+            return g_slope(curve, D_256)
+        low = np.maximum(D_256 - h, 0.0)
+        return np.maximum((baseline(D_256 + h, tile) - baseline(low, tile)) / (D_256 + h - low),
+                          SLOPE_MIN)
+
     D_A_256 = cd.area_average(D_A)
-    target = _smooth_256(g_numpy(curve, D_A_256))
+    target = _smooth_256(baseline(D_A_256, tile_channel(D_A)))
 
     def full_map(c):
         return np.clip(D_A + np.clip(_up(c, r_star.shape), -limit, limit), 0.0, MAX_D)
@@ -155,11 +216,10 @@ def invert(model: ForwardNet, r_star, aif, curve: ResponseCurve, r_max: float = 
     for _ in range(iters):
         D = full_map(c)
         D_256 = cd.area_average(D)
-        tile = (torch.from_numpy(cd.area_average(tiles.tile_lowest(D)))[None, None]
-                if model.tiled else None)
+        tile = tile_channel(D)
         with torch.no_grad():
             r_hat = model(torch.from_numpy(D_256)[None, None], aif_256, tile)[0, 0].numpy()
-        step = damping * (target - _smooth_256(r_hat)) / g_slope(curve, D_256)
+        step = damping * (target - _smooth_256(r_hat)) / slope(D_256, tile)
         new = np.clip(c + step, -limit_256, limit_256)
         change.append(float(np.abs(new - c).max()))
         c = new
@@ -170,14 +230,15 @@ def invert(model: ForwardNet, r_star, aif, curve: ResponseCurve, r_max: float = 
     free = limit > 0
     at_cap = float((moved[free] >= limit[free] - 1e-4).mean()) if free.any() else 0.0
     return D, {"rounds": len(change), "settled": bool(change[-1] < tol), "change": change,
-               "at_cap": at_cap}
+               "at_cap": at_cap, "D_A": D_A, "A_info": a_info}
 
 
 # --- checkpoints -------------------------------------------------------------------------------
 
 def save_checkpoint(path, model: ForwardNet, curve: ResponseCurve, **info):
+    tile_model = None if model.tile_model is None else model.tile_model.to_dict()
     torch.save({"state": model.state_dict(), "curve": vars(curve).copy(), "kind": "forward",
-                "tiled": model.tiled, **info}, path)
+                "tiled": model.tiled, "tile_model": tile_model, **info}, path)
 
 
 def load_checkpoint(path, device="cpu") -> tuple[ForwardNet, dict]:
@@ -185,7 +246,8 @@ def load_checkpoint(path, device="cpu") -> tuple[ForwardNet, dict]:
     saved = torch.load(path, map_location=device, weights_only=True)
     if saved.get("kind") != "forward":
         raise ValueError(f"{path} is not a forward model (kind {saved.get('kind')!r})")
+    tile_model = TileModel.from_dict(saved["tile_model"]) if saved.get("tile_model") else None
     model = ForwardNet(ResponseCurve(**saved["curve"]), saved["tiled"], saved["base"],
-                       saved["depth"])
+                       saved["depth"], tile_model)
     model.load_state_dict(saved["state"])
     return model.to(device).eval(), saved

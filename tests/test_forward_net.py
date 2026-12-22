@@ -141,3 +141,66 @@ def test_checkpoint_round_trip(tmp_path):
                                    CURVE, base=4, depth=2)
     with pytest.raises(ValueError, match="not a forward model"):
         load_checkpoint(tmp_path / "inverse.pt")
+
+
+# --- tiled, on the Phase 3 tile model ----------------------------------------------------------
+
+from bokehfid.correction import TileModel, correct_A_tile_aware  # noqa: E402
+
+TILE_MODEL = TileModel.from_json(ROOT / "reports/response/tile_model.json")
+
+
+def tile_net(**kw):
+    return ForwardNet(CURVE, tiled=True, base=4, depth=2, tile_model=TILE_MODEL, **kw)
+
+
+def test_the_torch_baseline_is_the_tile_model():
+    rng = np.random.default_rng(0)
+    D = rng.uniform(0, 60, (1, 1, 64, 64)).astype(np.float32)
+    low = (D * rng.uniform(0, 1.3, D.shape)).astype(np.float32)  # q from 0 to 1.3: all bands
+    ours = tile_net().baseline(torch.from_numpy(D), torch.from_numpy(low)).numpy()
+    q = np.clip(low / np.maximum(D, 1e-3), 0, 1.1)
+    assert ours == pytest.approx(TILE_MODEL.predict(D, q), abs=2e-3)
+    net = tile_net()
+    assert torch.equal(net(torch.from_numpy(D), torch.zeros(1, 3, 64, 64), torch.from_numpy(low)),
+                       net.baseline(torch.from_numpy(D), torch.from_numpy(low)).clamp(min=0))
+    with pytest.raises(ValueError, match="tiled"):
+        ForwardNet(CURVE, tiled=False, base=4, depth=2, tile_model=TILE_MODEL)
+
+
+def test_a_new_tiled_network_inverts_to_the_tile_aware_A():
+    r_star = np.zeros((1024, 1024), np.float32)  # two planes, so q differs between them
+    r_star[:, :512], r_star[:, 512:] = 12.0, 34.0
+    r_star[:128, 600:700] = 4.0  # something nearly sharp in one tile
+    aif = np.random.default_rng(0).random((1024, 1024, 3), dtype=np.float32)
+    D, info = invert(tile_net(), r_star, aif, CURVE)
+    want, _ = correct_A_tile_aware(r_star, TILE_MODEL, CURVE)
+    assert np.array_equal(D, want) and info["rounds"] == 1 and info["settled"]
+    assert np.array_equal(info["D_A"], want) and info["A_info"]["settled"]
+    assert np.abs(want - correct_A(r_star, CURVE)).max() > 1  # it is not the card-curve A
+
+
+def test_a_tiled_network_that_blurs_too_little_asks_for_more():
+    class Weak(ForwardNet):
+        def forward(self, D_256, aif_256, tile_256=None):
+            return 0.85 * self.baseline(D_256, tile_256)
+
+    net = Weak(CURVE, tiled=True, base=4, depth=2, tile_model=TILE_MODEL)
+    r_star = np.full((1024, 1024), 20.0, np.float32)
+    r_star[:, :200] = 3.0
+    aif = np.random.default_rng(0).random((1024, 1024, 3), dtype=np.float32)
+    D, info = invert(net, r_star, aif, CURVE)
+    D_A = info["D_A"]
+    inside = (slice(None), slice(300, -100))
+    assert (D - D_A)[inside].mean() > 0.5  # it asked for more
+    assert (np.abs(D - D_A) <= np.maximum(1.0, 0.25 * D_A) + 1e-4).all()
+
+
+def test_a_tiled_checkpoint_carries_its_tile_model(tmp_path):
+    net = tile_net().eval()
+    save_checkpoint(tmp_path / "t.pt", net, CURVE, base=4, depth=2, epoch=1, r_max=99.0)
+    again, info = load_checkpoint(tmp_path / "t.pt")
+    assert info["tile_model"] == TILE_MODEL.to_dict() and again.tile_model is not None
+    D, aif = torch.rand(1, 1, 32, 32) * 30, torch.rand(1, 3, 32, 32)
+    assert torch.equal(again(D, aif, D / 2), net(D, aif, D / 2))
+    assert load_checkpoint(tmp_path / "t.pt")[0].tile_model.centres == TILE_MODEL.centres

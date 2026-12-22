@@ -10,7 +10,7 @@
   | --- | --- | --- |
   | Response curve | done: too little blur (about 1.7 px per unit of D up to 30) | done: too much (about 2.2 px per unit) |
   | Correction A | done: three versions on 4 scenes; none passes the rule; tile-aware A best at 13-30 px (6.58 → 2.85 px) and B's base | done: scene-curve A on 18 validation scenes, 30-56 px 10.9 → 3.75 px |
-  | Correction B | second form (forward model) written; 240 tiled runs being collected | first form: better offline, worse than A in the loop; second form: nothing to learn beyond the curve. Keeps A |
+  | Correction B | second form (forward model) built on the tile-aware A; 240 tiled runs being collected | first form: better offline, worse than A in the loop; second form: nothing to learn beyond the curve. Keeps A |
 
 - **The two modes fail differently.** Tiled: the blur is right only if the same tile also holds something sharp.
   Untiled: about 1 px off on the calibration scenes, but 17 to 27% too much blur on the 120 training scenes.
@@ -23,6 +23,33 @@
 Background: [paper.md](paper.md). Next jobs and their commands: [todo.md](todo.md).
 
 ## Tuesday, 22 December
+
+### Phase 5 preparation (code and protocol draft; nothing opened, nothing run on a GPU)
+
+- **Metrics:** `metrics.py` gives the blur-size error on a grid of patches under Phase 4's validity rules (so numbers compare with
+  the validation loop), split by front/behind focus, near focus and the three bands of wanted blur; the highlight discs apart from
+  it; and LPIPS, SSIM and PSNR, reported over the object pixels and over the whole image (decided: the HDRI background is shown both ways).
+- **Evaluation:** `evaluation.py`, `evaluate.py`, `evaluate_once.py`, `summarize_phase5.py` and `jobs/eval_phase5.sh`: the plan
+  (8 scenes × 4 lenses × 2 seeds × the methods of each mode), resumable runs, a reference row from Blender's GT, the table with a
+  bootstrap interval over scenes, and the figures. The test folder opens only with `UNLOCK_TEST=True` and a committed,
+  unchanged protocol. Tiled B is not wired in yet.
+- **Protocol draft:** [phase5.md](checkpoints/phase5.md), with the students' answers of today (Phase 4 validity rules, background both
+  ways, anchors in the anchor A only, the four lenses f{1.5, 4} m × N{1.8, 2.8}). Three items are still open.
+- **Tests:** made-up scenes on a CPU. The LPIPS tests are skipped on the laptop (no torch there). The GPU scripts have not run.
+
+### Tiled B: built on Phase 3's tile-aware A (code ready, nothing run yet)
+
+- **Decided (students):** the tiled B starts from the tile-aware A with the tile model fitted in Phase 3 (section 5.4 of the
+  paper), no refit. That also settles the anchor question: no anchors, because the tile-aware A has none.
+- **Built:** the tiled forward model now predicts blur from the tile model plus a learned correction, and its inversion
+  starts from the tile-aware A, so an untrained network gives exactly that A. `closed_loop_val.py --tiled` runs the
+  tile-aware A and the tiled B on the 36 validation runs; `analyze_b_loop.py --tiled` scores them under Step 7's rule
+  (proposed, fixed before any result). `jobs/phase4_tiled_loop.sh`. The tile model is copied to
+  `reports/response/tile_model.json`.
+- **First look, one scene:** on the two tiled training runs on the laptop the tile model predicts about 1.4 px too little
+  blur (the card curve about 1.5 px), better only at 13-30 px. One scene is weak evidence.
+- **Next:** the collection finishes (about 8.5 h), then the tile-aware A on the validation scenes (the bar), the overfit
+  test and training. Commands: [todo.md](todo.md), section 3.
 
 ### Result: Phase 3 finished; the tiled corrections (Step 7)
 

@@ -304,5 +304,9 @@ def test_tiled_training_needs_the_forward_kind_and_the_tiled_curve(script, data,
     from bokehfid import forward_net
 
     model, info = forward_net.load_checkpoint(tmp_path / "t" / "best.pt")
-    assert model.tiled and info["tiled"]
-    assert json.loads((tmp_path / "t" / "run.json").read_text())["tiled"] is True
+    assert model.tiled and info["tiled"] and model.tile_model is not None  # Phase 3's tile model
+    run = json.loads((tmp_path / "t" / "run.json").read_text())
+    assert run["tiled"] is True and run["tile_model"].endswith("tile_model.json")
+    with pytest.raises(SystemExit, match="missing .*nothing.json"):
+        script.main(common + ["--kind", "forward", "--curve", str(CURVE_PATH), "--tile-model",
+                              str(tmp_path / "nothing.json")])

@@ -250,11 +250,79 @@ collected. All of this can start now; nothing waits for Phase 3.
   scp -r stavhad@bhn20:bokehfid/runs/phase4/val_loop_fwd runs/phase4/
   python scripts/analyze_b_loop.py --b-method B_fwd
   ```
-- [ ] **Tiled B's base is the tile-aware A** (decided 22 December). Its numbers to beat, typical error at 2-13 / 13-30 /
-      30-56 px: 2.45 / 2.85 / 5.50 px (calibration scenes). To do in Phase 4: build the tiled forward model on the tile
-      model instead of the card curve. Still open: whether the final tiled maps
-      carry anchor windows (the collected maps have none); then the tiled training, its closed loop, and the tiled line of
-      Checkpoint 4.
+- [x] **Tiled B's base is the tile-aware A** (decided 22 December: Phase 3's tile model, no refit). **Claude** built the
+      tiled forward model on it, and the tiled closed loop (`closed_loop_val.py --tiled`, `analyze_b_loop.py --tiled`).
+      No anchors: the tile-aware A has none. Design and the proposed rule: [phase4.md](checkpoints/phase4.md), "Tiled B".
+- [ ] **Tiled collection** (running). When it has finished, in this order:
+
+  1. The tile-aware A on the 36 validation runs: the bar for B (it does not need the training). One scene first (2 runs,
+     about 5 min), look at the output, then all (about 75 min):
+
+     ```bash
+     runai-bgu submit python -n tiled-a-loop-one -c 8 -m 64Gi -g 1 --conda bokehfid --backoff-limit 0 -- "cd ~/bokehfid && git pull && source jobs/env.sh && export OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 && bash jobs/phase4_tiled_loop.sh A --count 1"
+     runai-bgu submit python -n tiled-a-loop -c 8 -m 64Gi -g 1 --conda bokehfid --backoff-limit 0 -- "cd ~/bokehfid && git pull && source jobs/env.sh && export OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 && bash jobs/phase4_tiled_loop.sh A"
+     ```
+
+  2. The tiled forward model: overfit test (the same rule: error of r under 1 px in each band), then training:
+
+     ```bash
+     runai-bgu submit python -n fwd-tiled-overfit -c 8 -m 64Gi -g 1 --conda bokehfid --backoff-limit 0 -- "cd ~/bokehfid && git pull && source jobs/env.sh && export OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 && python scripts/train_correction.py --kind forward --data data/collect_tiled --overfit-n 4 --epochs 1000 --lr 3e-3 --name fwd_tiled_overfit4"
+     runai-bgu submit python -n fwd-tiled-train -c 8 -m 64Gi -g 1 --conda bokehfid --backoff-limit 0 -- "cd ~/bokehfid && git pull && source jobs/env.sh && export OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 && python scripts/train_correction.py --kind forward --data data/collect_tiled"
+     ```
+
+     The log's mae_B / mae_A per band of r answer "does the network predict the measured blur better than the tile model?".
+     If it does not, the tiled B stops there (as untiled did), and its loop is skipped.
+  3. If it does: the tiled B loop, one scene first, then all, and the scoring:
+
+     ```bash
+     runai-bgu submit python -n fwd-tiled-loop-one -c 8 -m 64Gi -g 1 --conda bokehfid --backoff-limit 0 -- "cd ~/bokehfid && git pull && source jobs/env.sh && export OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 && bash jobs/phase4_tiled_loop.sh B --count 1"
+     runai-bgu submit python -n fwd-tiled-loop -c 8 -m 64Gi -g 1 --conda bokehfid --backoff-limit 0 -- "cd ~/bokehfid && git pull && source jobs/env.sh && export OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 && bash jobs/phase4_tiled_loop.sh B"
+     ```
+
+     ```bash
+     scp -r stavhad@bhn20:bokehfid/runs/phase4/val_loop_tiled stavhad@bhn20:bokehfid/runs/phase4/val_loop_tiled_fwd runs/phase4/
+     python scripts/analyze_b_loop.py --tiled
+     ```
+- [ ] **Tiled Checkpoint 4 line**, after step 3 (or after the offline check, if the tiled B stops there).
+
+## 3b. Phase 5 preparation (22 December; nothing here opens the test scenes)
+
+Code written and tested on a CPU with made-up scenes: `src/bokehfid/metrics.py`, `src/bokehfid/evaluation.py`,
+`scripts/evaluate_once.py`, `scripts/evaluate.py`, `scripts/summarize_phase5.py`, `jobs/eval_phase5.sh`. The GPU parts
+(`evaluate_once.py`, the runs) have **not** run yet. Protocol draft: [phase5.md](checkpoints/phase5.md).
+
+- [ ] **You:** read [phase5.md](checkpoints/phase5.md), change what you disagree with, answer its three open items, then
+      commit and push it. The scripts refuse to open `data/scenes/test` until it is committed and unchanged.
+- [ ] **You:** `reports/response/tile_model.json` is untracked. Commit it (the tiled methods read it from there).
+- [ ] Commit and push the Phase 5 code (the jobs' `git pull` needs it).
+- [ ] **Cluster check, no test images opened** (lens names must match the protocol; `lpips` weights must load):
+
+  ```bash
+  ls ~/bokehfid/data/scenes/test/*/meta.json | wc -l
+  python - <<'EOF'
+  import json, glob
+  for p in sorted(glob.glob("data/scenes/test/*/meta.json")):
+      print(p.split("/")[-2], [c["name"] for c in json.load(open(p))["configs"]])
+  EOF
+  ```
+
+  ```bash
+  runai-bgu submit python -n lpips-check -c 8 -m 64Gi -g 1 --conda bokehfid --backoff-limit 0 -- "cd ~/bokehfid && git pull && source jobs/env.sh && export OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 && pip install lpips && python -c 'import lpips; lpips.LPIPS(net=\"alex\"); print(\"lpips ok\")'"
+  ```
+- [ ] **After the protocol is committed.** One scene first, and look at the figure (untiled, then tiled):
+
+  ```bash
+  runai-bgu submit python -n eval-once-u -c 8 -m 64Gi -g 1 --conda bokehfid --backoff-limit 0 -- "cd ~/bokehfid && git pull && source jobs/env.sh && export OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 && bash jobs/eval_phase5.sh once --scene <scene-id> --config f1.5_N1.8 --seed 0 --mode untiled"
+  ```
+- [ ] **Untiled evaluation** (4 methods, 256 runs, about 4.3 GPU-hours; does not wait for tiled B; resumable):
+
+  ```bash
+  runai-bgu submit python -n eval-untiled -c 8 -m 64Gi -g 1 --conda bokehfid --backoff-limit 0 -- "cd ~/bokehfid && git pull && source jobs/env.sh && export OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 && bash jobs/eval_phase5.sh run --mode untiled"
+  ```
+- [ ] **Tiled evaluation**: the 4 methods that exist now can run; B is added by running the same command again once Phase 4
+      delivers it (tiled B is not wired into `evaluation.py` yet: `load_resources` raises `NotImplementedError`).
+- [ ] Validate `blur_size_error` against Phase 4's published numbers (untiled validation, refitted A: 0.69 / 1.69 / 3.75 px)
+      once `runs/phase3/val_loop` is on the laptop. Not done.
 
 ## 4. For you, no GPU needed
 

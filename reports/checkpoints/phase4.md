@@ -319,6 +319,27 @@ outputs, the typical error is smaller at 13-30 and 30-56 px, the |bias| there no
 error at 2-13 px no more than 0.3 px worse. `analyze_b_loop.py --b-method B_fwd` checks it. The tiled rule waits for the
 tiled A (Phase 3).
 
+**Tiled B, built on Phase 3's tile-aware A (students, 22 December).** Phase 3 decided that the tiled B starts from the
+tile-aware A, the tile model of Phase 3 (section 5.4 of the paper) as it was fitted on the calibration scenes, **without a
+refit** (students, 22 December: "we already decided to be based on the tile-aware A"). An early look at the two tiled
+training runs on the laptop (one scene, 737 valid patches) showed that this model predicts about 1.4 px too little blur
+there (the card curve about 1.5 px), better only at 13-30 px (0.99 against 2.12 px); one scene is weak evidence, and a refit
+on the tiled train split stays possible, because the tile model is a file (`reports/response/tile_model.json`) and
+the code takes it as an argument. What changes in the code for tiled:
+- **The forward model's baseline is the tile model**, not g(D): r̂ = tile_model(D, q) + δ, with q = the tiles' lowest D / D
+  (the network's extra input, `D_tile_low_256`). A new network predicts what the tile-aware A assumes.
+- **The inversion starts from the tile-aware A's map** and adds the same smooth, capped correction (25% of A's D, at least 1).
+  A new network inverts to exactly the tile-aware A. Each round re-reads the tiles' lowest D of the map it is trying.
+- **The checkpoint carries the tile model** and the loop refuses a checkpoint trained on another one.
+- **No anchors.** The tile-aware A has none, so the tiled B's maps have none, and the collected maps (none) match.
+- **Closed loop:** `closed_loop_val.py --tiled` (methods A_tile, B_fwd) on the 36 validation runs of `data/collect_tiled`,
+  scored by `analyze_b_loop.py --tiled`. **Rule, proposed by Claude, the same as untiled and fixed before any tiled B
+  result:** against the tile-aware A on the patches valid in all three outputs (none, A, B), B has a smaller typical error at
+  13-30 and 30-56 px, |bias| there no worse by more than 0.3 px, and no more than 0.3 px worse at 2-13 px. The bar is the
+  tile-aware A on the validation scenes, which has not been run there yet: its Phase 3 numbers (2.45 / 2.85 / 5.50 px) are from
+  the calibration scenes, and none of the tiled A's passed its rule against no correction at 30-56 px. The tiled A's validation
+  loop (36 runs, about 75 min) therefore comes first.
+
 **Order of work.** Overfit test of F (4 runs, 1000 epochs, lr 3e-3), training (lr 1e-3, 100 epochs), the offline check (does
 F predict the measured blur better than g, per band of r: logged as mae_B / mae_A), a look at the inversion on 2
 validation runs, the closed loop on one scene, then all 36.

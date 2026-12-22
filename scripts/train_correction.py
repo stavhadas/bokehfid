@@ -8,13 +8,15 @@ Run from the repo root, in a GPU job:
 Two kinds of B:
     inverse  (the first B, correction_net.py) map from blur: D = g_inv(r) + delta(r, image)
     forward  (forward_net.py) blur from map: r = g(D) + delta(D, image [, tiles' lowest D]),
-             inverted at use time. No smoothness term (--lam-tv is ignored)
+             inverted at use time. No smoothness term (--lam-tv is ignored). Tiled runs use the
+             Phase 3 tile model as the baseline (--tile-model), so "A" is the tile-aware A
 Writes runs/phase4/train/<name>/:
     log.csv    per epoch: losses, and the validation error of B and of A's curve alone on the same
                valid patches. err_*: weighted as in the loss. mae_*: plain, over everything and per
                band. inverse: error of D (Genfocus units), bands of D (mae_B_8_33 is D from 8 to
                33). forward: error of the predicted blur r (px), bands of r as in the closed loop
-               (mae_B_13_30 is r from 13 to 30 px); "A" there is g(D), what Correction A assumes
+               (mae_B_13_30 is r from 13 to 30 px); "A" there is g(D), what Correction A assumes (tiled: the
+               tile model's prediction from D and the tiles' lowest D)
     best.pt    the network with the lowest err_B on the validation scenes. Its r_max is the
                largest blur it was trained on
     run.json   settings and the best epoch
@@ -22,7 +24,8 @@ Writes runs/phase4/train/<name>/:
 something is wrong. It covers the whole middle of each patch, not only its centre.
 
 Tiled and untiled runs never mix. The data folder says which, and the curve must match: untiled
-runs need the untiled curve refitted on the train scenes, tiled runs the tiled card curve. The
+runs need the untiled curve refitted on the train scenes, tiled runs the tiled card curve (which
+the tile-aware A starts from) and the tile model of Phase 3, fitted on the calibration scenes. The
 overfit test only checks the code, so it accepts any curve. The inverse kind is untiled only.
 """
 import argparse
@@ -40,6 +43,7 @@ sys.path.insert(0, str(REPO_ROOT / "src"))
 
 from bokehfid import correction_net as inverse_net  # noqa: E402
 from bokehfid import forward_net  # noqa: E402
+from bokehfid.correction import TileModel  # noqa: E402
 from bokehfid.correction_data import CorrectionDataset  # noqa: E402
 from bokehfid.io import save_run_meta  # noqa: E402
 from bokehfid.response import ResponseCurve  # noqa: E402
@@ -47,6 +51,7 @@ from bokehfid.response import ResponseCurve  # noqa: E402
 # The curve refitted on the train scenes (Phase 3, Step 6): the A that untiled B has to beat.
 UNTILED_CURVE = REPO_ROOT / "reports/response/response_texture_untiled_train_c.json"
 TILED_CURVE = REPO_ROOT / "reports/response/response_texture_c.json"  # the tiled card curve
+TILE_MODEL = REPO_ROOT / "reports/response/tile_model.json"  # Phase 3 Step 7, tiled B's base
 # Bands reported one by one. inverse: of D (B stops at D = 33; Phase 6 goes above).
 # forward: of r in px, the closed loop's bands up to 56 px.
 BANDS = {"inverse": ((0, 8), (8, 33)), "forward": ((2, 13), (13, 30), (30, 56))}
@@ -78,12 +83,13 @@ def outputs(model, batch, kind: str):
     """(B's answer, A's answer, the measured truth, mask) for one batch.
 
     inverse: answers are maps D, the truth is the D that was asked. forward: answers are blurs r,
-    the truth is the measured r, and A's answer is g(D), the blur Correction A assumes.
+    the truth is the measured r, and A's answer is the blur Correction A assumes: g(D), or for a
+    tiled model the tile model's prediction from D and the tiles' lowest D.
     """
     r, aif, D, mask, *tile = batch
     if kind == "inverse":
         return model(r, aif), model.g_inv(r), D, mask
-    return model(D, aif, *tile), model.g(D), r, mask
+    return model(D, aif, *tile), model.baseline(D, *tile), r, mask
 
 
 def losses(model, batch, kind: str, lam_tv: float):
@@ -180,6 +186,8 @@ def parse_args(argv):
     parser.add_argument("--data", type=Path, default=REPO_ROOT / "data" / "collect_wide")
     parser.add_argument("--curve", type=Path,
                         help="default: the untiled train curve, or for tiled runs the tiled card curve")
+    parser.add_argument("--tile-model", type=Path, default=TILE_MODEL,
+                        help="tiled runs: the tile model that is the baseline (default: Phase 3's)")
     parser.add_argument("--out", type=Path, default=REPO_ROOT / "runs" / "phase4" / "train")
     parser.add_argument("--name", help="folder name (default: from the settings)")
     parser.add_argument("--wandb", action="store_true", help="also log to Weights & Biases")
@@ -220,10 +228,18 @@ def main(argv=None):
                   f"{data.r_max:.0f} px"
                   + (f", without a valid patch: {', '.join(data.skipped)}" if data.skipped else ""))
 
+    tile_model = None
+    if tiled:
+        if not args.tile_model.is_file():
+            sys.exit(f"missing {args.tile_model}: tiled B starts from the tile model of Phase 3 "
+                     "(scripts/fit_tile_model.py)")
+        tile_model = TileModel.from_json(args.tile_model)
+        print(f"tile model {args.tile_model}")
     if args.kind == "inverse":
         model, saver = inverse_net.CorrectionNet(curve, args.base, args.depth), inverse_net
     else:
-        model, saver = forward_net.ForwardNet(curve, tiled, args.base, args.depth), forward_net
+        model = forward_net.ForwardNet(curve, tiled, args.base, args.depth, tile_model)
+        saver = forward_net
     model = model.to(device)
     print(f"{args.kind} B, {inverse_net.count_parameters(model):,} parameters, on {device}")
     order = torch.Generator().manual_seed(args.seed)
@@ -238,7 +254,8 @@ def main(argv=None):
                                   if args.kind == "forward" else f"tv{args.lam_tv:g}_s{args.seed}")
     folder = args.out / name
     folder.mkdir(parents=True, exist_ok=True)
-    settings = {**vars(args), "curve": curve_path, "tiled": tiled}
+    settings = {**vars(args), "curve": curve_path, "tiled": tiled,
+                "tile_model": args.tile_model if tiled else None}
     tracker = None
     if args.wandb:
         import wandb

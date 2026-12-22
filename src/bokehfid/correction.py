@@ -198,22 +198,29 @@ class TileModel:
         cols = np.clip(lowest, 0, L[-1]) / (L[1] - L[0])
         return map_coordinates(table, [rows.ravel(), cols.ravel()], order=1).reshape(r_star.shape)
 
-    def to_json(self, path):
-        data = {"centres": list(self.centres), "meta": self.meta,
+    def to_dict(self) -> dict:
+        """Plain values only (lists, floats, strings), so it can go in a JSON or a checkpoint."""
+        return {"centres": list(self.centres), "meta": self.meta,
                 "curves": [{**asdict(c), "p_blur": list(c.p_blur) if c.p_blur else None}
                            for c in self.curves]}
-        Path(path).parent.mkdir(parents=True, exist_ok=True)
-        Path(path).write_text(json.dumps(data, indent=2))
 
     @classmethod
-    def from_json(cls, path):
-        data = json.loads(Path(path).read_text())
+    def from_dict(cls, data: dict):
         curves = []
         for d in data["curves"]:
+            d = dict(d)
             if d.get("p_blur") is not None:
                 d["p_blur"] = tuple(d["p_blur"])
             curves.append(ResponseCurve(**d))
         return cls(curves, tuple(data["centres"]), data.get("meta", {}))
+
+    def to_json(self, path):
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        Path(path).write_text(json.dumps(self.to_dict(), indent=2))
+
+    @classmethod
+    def from_json(cls, path):
+        return cls.from_dict(json.loads(Path(path).read_text()))
 
 
 def tile_ratio(D) -> np.ndarray:
