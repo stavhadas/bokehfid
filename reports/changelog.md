@@ -25,7 +25,20 @@ Background: [paper.md](paper.md). Next jobs and their commands: [todo.md](todo.m
 
 ## Tuesday, 22 December
 
-### Step 7 (untiled) is ready to run (Phase 4)
+### Result: B does not beat the refitted A in the closed loop (Phase 4 Step 7, untiled)
+
+- **36 validation runs, typical error in px, refitted A / B:** 2-13 px 0.76 / 0.98; 13-30 px 1.69 / 1.97; 30-56 px 3.75 / 5.32.
+  The rule fixed beforehand is not met (13-30 px: error not smaller and bias worse by 1.35 px; 30-56 px: error not smaller).
+  B wins in 9 of 21, 7 of 24 and 10 of 23 runs. B still beats no correction and the card-curve A at 13-56 px.
+- **The offline win (error of D -18%) did not carry over.** B's bias turns more negative as the blur grows (-0.91 px at
+  13-30, -3.78 px at 56+). With the clean wanted blur as input, as in the loop, B asks for 1.0 D too little at D = 16-24 and
+  1.6 D too little at D = 24-34 (A is within 0.1). Consistent with the training/test mismatch of Step 1, not proven.
+- **Outside the valid patches** B moves the map away from A by more than 1 on 30% of the area; the loop cannot judge that.
+- **Decided (students, 22 December): accept this result.** The final test carries the refitted A for untiled. B is reported as
+  "content awareness did not help in this form" (it does not beat A in the closed loop), with the numbers above. No
+  second attempt before Thursday.
+
+### Step 7 (untiled) was set up before this result (Phase 4)
 
 - **Design, fixed before any result:** the 36 validation runs of Phase 3, with none and A reused and only B rendered (about
   45 min of GPU). B passes if, against the refitted A, its typical error is smaller at 13-30 and 30-56 px, its |bias| is no

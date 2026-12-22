@@ -109,7 +109,7 @@ runai-bgu submit python -n <job-name> -c 8 -m 64Gi -g 1 --conda bokehfid --backo
 - [x] Compare B with the scene-curve A on the validation scenes (offline): B wins, weighted error 0.728 against 0.855, in both
       ranges of D. Figures: `phase4_train_curves.png`, `phase4_val_samples.png`.
 - [x] λ = 0 confirmed (22 December).
-- [ ] **Step 7, untiled: closed loop with B on the 36 validation runs** (about 45 min of GPU). The rule was fixed beforehand in
+- [x] **Step 7, untiled: closed loop with B on the 36 validation runs** (done 22 December: **B does not meet the rule**, the refit A is better in every band; see phase4.md). **Decided (22 December): accept this result.** The final test carries the refitted A for untiled; B is reported as a negative result. The rule was fixed beforehand in
       [phase4.md](checkpoints/phase4.md) (B beats the refitted A at 13-30 and 30-56 px, no more than 0.3 px worse at 2-13).
       **One scene first (2 runs), and look at the output images:**
 

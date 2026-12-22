@@ -17,7 +17,7 @@ is still open.**
 | 4. Network and loss | code done and tested on synthetic data |
 | 5. Overfit test | **passed (2026-12-22)** after two failures: the network learned dots, then too slowly. Fixed by starting B equal to A, and 1000 epochs at lr 0.003 (see Results) |
 | 6. Train, choose λ | done (22 December): λ = 0, confirmed by the students; B beats A on validation in both ranges, by about 18%. What B adds (structure or noise) is left open until after Phase 5 |
-| 7. Closed-loop validation | code written and tested (22 December), run design and rule fixed below; the GPU run is pending |
+| 7. Closed-loop validation | **done (22 December): B does not meet the rule; the refitted A is better in every band** (see Step 7 below) |
 
 ## Step 1: the learning setup
 
@@ -236,7 +236,35 @@ B - A is small (mean |B - A| 0.77 on that run, 0.09 on train_0003_0); elsewhere 
 map there (20% on train_0003_0). `analyze_b_loop.py` prints this number for all runs, and the output images show the rest.
 If it hurts the image near objects, that is a reason to look at λ > 0 and at the Phase 5 test, where every patch counts.
 
+- **Result (22 December, 36 validation runs, 10,751 patches valid in all four outputs): the rule is NOT met.** Typical error in px
+  (bias), none / card-curve A / refitted A / B:
+
+  | wanted blur | none | A (card) | A (refit) | B |
+  | --- | --- | --- | --- | --- |
+  | 2-13 px | 1.28 (+1.28) | 0.88 (+0.77) | **0.76 (-0.13)** | 0.98 (-0.02) |
+  | 13-30 px | 3.62 (+3.62) | 2.24 (+1.92) | **1.69 (+0.44)** | 1.97 (-0.91) |
+  | 30-56 px | 10.53 (+10.53) | 7.39 (+6.02) | **3.75 (+0.50)** | 5.32 (+0.19) |
+  | 56+ px (shown, not judged) | 14.88 | 8.54 | 5.21 (-1.84) | 6.48 (-3.78) |
+
+  B is worse than the refitted A in every band: 13-30 px 1.97 against 1.69 and the bias worse by 1.35 px (limit 0.3);
+  30-56 px 5.32 against 3.75; 2-13 px 0.22 px worse (inside the 0.3 allowed). B beats A in fewer than half of the runs in
+  every band (9 of 21, 7 of 24, 10 of 23, 0 of 5). B still beats no correction and the card-curve A at 13-56 px.
+  (A's 2-13 px figure is 0.76 here and 0.69 in Phase 3 because the patch set is now the one valid in all four outputs.)
+- **B's map moved away from A by 0.36 inside the valid patches and by 1.05 elsewhere, by more than 1 on 30% of the area.**
+  The loop cannot judge the second part.
+- **Why the offline win did not carry over (a check, not yet a proof).** B's bias gets more negative with blur (-0.02,
+  -0.91, +0.19, -3.78 px): it under-asks at large blur. Feeding the network the clean blur that the refitted curve gives for
+  the true D, as the closed loop does, instead of the measured blur it was trained on: B asks for 1.0 D too little at D =
+  16-24 and 1.6 D too little at D = 24-34, where A is within 0.1. With the measured blur the offline test hid most of this.
+  This is the question Step 1 asked: training inputs are noisy measured blurs, the closed loop feeds the clean wanted blur.
+
 ## Decisions we made
+
+- 2026-12-22: **untiled B is not carried into Phase 5.** B does not meet the rule fixed beforehand (the refitted A is better
+  in every band of the closed loop), and the students accepted the result without a second attempt. The untiled final test
+  uses the refitted A; B is reported as a negative result: content awareness did not help in this form, probably because it
+  was trained on noisy measured blurs and is asked with clean wanted ones (a check, not a proof). A fix would train the
+  forward direction, the blur given D and the image, and invert it; it was not tried.
 
 - 2026-12-20: **validation scenes have their own textures, models and HDRIs.** We pick λ and the best
   checkpoint on validation, and the test scenes hold only assets the network has never seen, so
@@ -285,7 +313,7 @@ If it hurts the image near objects, that is a reason to look at λ > 0 and at th
 | Where the error comes from (validation, mean square error of D) | A: 39% is a constant offset per run (one whole run too blurred or too sharp), 61% varies inside the runs. B: 37% and 63%. B removes about the same share of both parts (offset 2.22 → 1.26, inside 3.48 → 2.15). Where A's error in a run is large, B moves D the opposite way (A +5.39 → B −1.90; A +4.93 → B −3.63; A +4.23 → B −1.05), so B partly learns "this scene blurs too much". B is closer to the truth than A at 65% of the pixels |
 | Training against validation | no overfitting: at epoch 100 the training loss (0.741) equals the validation loss (0.745), and validation is flat after epoch 60–80. The leftover is noise that nothing can remove, or structure this network doesn't capture; the numbers can't tell which |
 | Structure or noise? (the students' reading of the figure below) | **left open on purpose (students' decision, 22 December): decided after Phase 5**, when the final test shows whether B's gain holds on scenes it never saw |
-| Closed loop on validation, median error in px: none / A / B | pending (the run is next; commands in todo.md) |
+| Closed loop on validation, typical error in px, none / A (refit) / B | 2-13 px: 1.28 / 0.76 / 0.98; 13-30 px: 3.62 / 1.69 / 1.97; 30-56 px: 10.53 / 3.75 / 5.32. **B does not meet the rule** |
 
 ## Figures
 
