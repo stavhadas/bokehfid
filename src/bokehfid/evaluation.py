@@ -24,7 +24,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 PROTOCOL = REPO_ROOT / "reports" / "checkpoints" / "phase5.md"
 
 # Protocol (reports/checkpoints/phase5.md, section 1-2).
-CONFIGS = ("f1.5_N1.8", "f1.5_N2.8", "f4_N1.8", "f4_N2.8")
+CONFIGS = ("f1.5_N1.8", "f1.5_N2.8", "f4.0_N1.8", "f4.0_N2.8")
 SEEDS = (0, 1)
 ANCHOR_PX = 16
 METHODS = {"untiled": ("none", "A_card", "A_scene", "B"),

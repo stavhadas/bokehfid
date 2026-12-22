@@ -18,7 +18,7 @@ def fake_results(tmp_path):
     rows = []
     errors = {"none": 4.0, "A_card": 3.0, "A_scene": 2.0}
     for scene in range(4):
-        for config in ("f1.5_N1.8", "f4_N2.8"):
+        for config in ("f1.5_N1.8", "f4.0_N2.8"):
             for seed in (0, 1):
                 for method, error in errors.items():
                     run_id = f"s{scene}_{config}_untiled_{method}_s{seed}"

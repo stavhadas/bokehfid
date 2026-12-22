@@ -10,7 +10,7 @@
 The 8 locked test scenes, rendered with realistic lenses that ask for blur up to 56 px (D up to about 33). **The results
 hold for D ≤ about 33 only.** Stronger lenses are the optional Phase 6.
 
-- **Configs (confirmed 2026-12-22):** focus {1.5, 4} m × N {1.8, 2.8}: `f1.5_N1.8`, `f1.5_N2.8`, `f4_N1.8`, `f4_N2.8`.
+- **Configs (confirmed 2026-12-22):** focus {1.5, 4} m × N {1.8, 2.8}: `f1.5_N1.8`, `f1.5_N2.8`, `f4.0_N1.8`, `f4.0_N2.8`.
   The names must match the files on the cluster (check before unlocking; the folder stays closed until then).
 - **Seeds:** {0, 1}. 8 scenes × 4 configs × 2 seeds = 64 runs per method.
 - **Modes:** both, tiled (`tiled=True`) and untiled. Each mode has its own curve, A and B. They are never mixed.
@@ -79,8 +79,10 @@ Uncertainty: 95% bootstrap CI over the 8 scenes. With 8 scenes a believable clai
   (they are real texture with a thin-lens target: r* of a point at infinity, at most about 26 px). Every row also keeps
   `front` / `behind` / `near_focus` breakdowns, and `background_share` records how much of the image has no object. If the
   background turns out to drive a result, report the object-only numbers as a second version and say why.
-- **Lens names:** checked on the cluster before unlocking, by listing each test scene's `meta.json` only (no images). The
-  evaluation script refuses to start if a scene lacks one of the four names. A mismatch changes section 1, not the method.
+- **Lens names:** checked on the cluster on 22 December by listing each test scene's `meta.json` only (no images). All 8 scenes
+  have the same six lens settings (f 1.5 and 4.0 m, N 1.8, 2.8 and 4.0). The first draft wrote `f4_N...`; the real names are
+  `f4.0_N...`, corrected here. The four of section 1 are used; N = 4.0 is rendered but not evaluated. The evaluation script
+  refuses to start if a scene lacks one of the four names.
 - **If tiled B is not available in time:** the tiled table has the four methods that exist, and criterion 3 (B better than A)
   is reported as "not tested in tiled mode". Untiled B is already reported as a negative result. The project's conclusion then
   rests on criteria 1 and 2 for both modes.
