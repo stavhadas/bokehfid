@@ -253,7 +253,16 @@ collected. All of this can start now; nothing waits for Phase 3.
 - [x] **Tiled B's base is the tile-aware A** (decided 22 December: Phase 3's tile model, no refit). **Claude** built the
       tiled forward model on it, and the tiled closed loop (`closed_loop_val.py --tiled`, `analyze_b_loop.py --tiled`).
       No anchors: the tile-aware A has none. Design and the proposed rule: [phase4.md](checkpoints/phase4.md), "Tiled B".
-- [ ] **Tiled collection** (running). When it has finished, in this order:
+- [ ] **Tiled collection** (running). **To go to sleep: one job does everything below** (waits for the collection, then the
+      overfit test, training, the tile-aware A loop and the tiled B loop, about 3-4 GPU-hours after the collection; no
+      one-scene-first look, but a crash on the first scene stops the loops). Submit it once; read
+      `runs/phase4/tiled_pipeline.log` (it ends with a summary) in the morning:
+
+  ```bash
+  runai-bgu submit python -n tiled-pipeline -c 8 -m 64Gi -g 1 --conda bokehfid --backoff-limit 0 -- "cd ~/bokehfid && git pull && source jobs/env.sh && export OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 && bash jobs/phase4_tiled_pipeline.sh"
+  ```
+
+  Or by hand, when it has finished, in this order:
 
   1. The tile-aware A on the 36 validation runs: the bar for B (it does not need the training). One scene first (2 runs,
      about 5 min), look at the output, then all (about 75 min):
