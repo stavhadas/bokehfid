@@ -77,8 +77,8 @@ def probe_patches(samples_csv, scene_meta, build_probe) -> pd.DataFrame:
     for run_id, run in data.groupby("run_id"):
         first = run.iloc[0]
         level = None if pd.isna(first.level) else float(first.level)
-        probe_map = build_probe(scene_meta(first.scene), first.map_type, int(first.shuffle),
-                                level)["map"]
+        probe_map = build_probe(scene_meta(first.scene), first.map_type,
+                                0 if pd.isna(first.shuffle) else int(first.shuffle), level)["map"]
         parts.append(_probe_rows(run, probe_map, "probe", f"seed{int(first.seed)}", run_id))
     return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=COLUMNS)
 
@@ -90,8 +90,8 @@ def gap_patches(gap_dir, scene_meta, build_probe) -> pd.DataFrame:
         meta = json.loads(folder.read_text(encoding="utf-8"))
         run = pd.read_csv(folder.parent / "samples.csv")
         run = run[(run.status == "ok") & (run.confidence >= CONF_MIN) & run.r.notna()]
-        probe_map = build_probe(scene_meta(meta["scene"]), meta["map_type"], int(meta["shuffle"]),
-                                meta["level"])["map"]
+        probe_map = build_probe(scene_meta(meta["scene"]), meta["map_type"],
+                                int(meta.get("shuffle") or 0), meta["level"])["map"]
         parts.append(_probe_rows(run, probe_map, "gap", f"seed{meta['seed']}", folder.parent.name,
                                  meta["scene"]))
     return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=COLUMNS)
