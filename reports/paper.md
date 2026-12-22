@@ -2,7 +2,7 @@
 
 **Measuring and correcting the defocus response of a diffusion-based refocusing model**
 
-*Working paper, 2026-12-20. Authors: [names to fill in]. A recap of the project while jobs are running.
+*Working paper, 2026-12-22. Authors: [names to fill in]. A recap of the project while jobs are running.
 Results marked **pending** do not exist yet.*
 
 ## Abstract
@@ -21,10 +21,15 @@ drops from 9.2 to 3.0 px. This is one scene, one lens setting and one seed.
 
 On four calibration scenes with six lens settings each, the median error fell from 2.6 px with tiles to 1.0 px
 without. But on 120 more varied training scenes the untiled mode also fails: it draws about 17 to 27% too much
-blur. The two modes therefore go wrong in different ways, and we correct both. With tiles, the blur is
-right only where the same tile also holds something sharp. Without tiles, a correction from the untiled curve
-removes most of the bias on the calibration scenes (+0.7 to −0.2 px). Still pending: a correction that knows
-the tiles, the learned correction, and the final evaluation on locked test scenes.
+blur. The two modes therefore go wrong in different ways, and we correct both.
+
+**Without tiles,** a curve refitted on the training scenes cuts the typical error at 30–56 px from 10.9 to
+3.75 px on 18 scenes it never saw. A small network that also looks at the image learns to predict the map
+better offline, but in the real loop it does not beat that curve, so we keep the curve. **With tiles,** the
+blur is right only where the same tile also holds something sharp. A 16 px sharp spot in each of the 9 tiles
+is enough to make a flat card blur as asked. Two corrections built on this, one with spots and one that
+models the tiles, are being tested. Still pending: their full test, and the final evaluation on locked test
+scenes.
 
 ## 1. Introduction
 
@@ -60,6 +65,13 @@ We study two corrections:
 3. Four ways in which BokehNet departs from a lens: the dead zone, point lights, tiling, and too much blur
    without tiles.
 4. A test of Correction A without tiles: it removes the bias at large blurs, and changes little elsewhere.
+5. Without tiles, a second Correction A refitted on varied scenes, which roughly halves the error at large blurs on
+   unseen scenes.
+6. A trained Correction B that wins offline but not in the loop.
+7. With tiles, a small sharp spot per tile that brings the blur back.
+
+**Two versions of A** appear from Section 4.4 on. The **card-curve A** inverts the curve measured on flat texture
+cards. The **scene-curve A** inverts a curve measured on the training scenes (untiled only).
 
 **Three symbols are used throughout:**
 
@@ -342,6 +354,49 @@ leaves even at D = 0, we ask for 0.
 
 *Source: [phase3.md](checkpoints/phase3.md), Step 1.*
 
+#### 4.4.1 The scene-curve A (untiled)
+
+The curve from flat cards underestimates how much untiled BokehNet blurs varied scenes (Section 5.2.2). So we
+fitted the same kind of curve again, this time on the patches of the training scenes: the 102 **train** scenes
+only, cameras 0–1, D up to 33. The four choices above stay the same. One new choice is how to count the data,
+since a run may hold anything from a few patches to hundreds:
+
+- **each run counts equally** in every 1-unit bin of D, or
+- **each patch counts equally**, with every bin reduced to its median.
+
+We first chose the first, so that no single scene would dominate. A trial fit, scored by 5-fold
+cross-validation on the train split, showed it biased at small blurs: 2.27 px of typical error at 2–13 px,
+against 1.38 for the card-curve A and 1.22 for "each patch equal". A likely reason: runs with only a few
+patches in a bin are mostly small objects and edges, where readings run high, and they each got a full vote.
+We switched to **each patch equal**.
+
+**The rule, fixed before the run:** the scene-curve A succeeds if, on the 18 validation scenes, its typical
+error is smaller than the card-curve A's at 13–30 and 30–56 px, its bias is closer to zero there, and it is no
+more than 0.3 px worse at 2–13 px.
+
+![The scene curve](figures/phase3_refit_curve.png)
+
+**Figure 15b.** The curve fitted on the training scenes, against the card curve.
+
+#### 4.4.2 Two versions of A for the tiled mode
+
+With tiles, the blur depends on the lowest D in each 512 px tile (Section 5.2.1). We built two corrections
+on that, to be compared in the final test:
+
+- **Anchor A.** Give every tile something sharp: a small window of D = 0, placed where the wanted blur in that
+  tile is lowest, so that it hides where a sharp spot is least wrong. Around it, the card-curve A. The window
+  size was chosen by a rule fixed before the test: the smallest size at which at least 90% of a flat card
+  blurs, with a median within 15% of the curve.
+- **Tile-aware A.** Leave the image alone and model the rule. Let q be the lowest D in the tile divided by the
+  pixel's own D. We fit one curve for each band of q (below 0.3, 0.3–0.7, 0.7–1.1) and mix them linearly in q.
+  Inverting this is a loop, because changing D changes each tile's lowest D. Our first version took q from
+  the previous round and oscillated: a large D looked as if it sat in a sharp tile, and overshot. The working
+  version holds each tile's lowest D fixed while it solves, and settles in 4 to 19 rounds.
+
+The success rule is the same as without tiles, against tiled no correction on the 4 calibration scenes.
+
+*Source: [phase3.md](checkpoints/phase3.md), Steps 6 and 7.*
+
 ### 4.5 Correction B: a network that sees the image
 
 > **Scope.** We plan B for both modes, as two separately trained networks. This section describes the untiled one,
@@ -410,8 +465,8 @@ $$
 $$
 
 It works at 256 × 256 (Figure 17). A *U-Net* first shrinks the image to collect context, then
-enlarges it again, with skip connections that bring back detail. The learned scale starts at 0.1, so
-training starts close to A.
+enlarges it again, with skip connections that bring back detail. The last layer starts at zero, so at the
+start of training B equals A exactly. For the untiled B, g⁻¹ is the scene-curve A.
 
 ![The network](figures/paper/unet.png)
 
@@ -432,7 +487,10 @@ TV, *total variation*, is the mean jump between neighbouring pixels. A larger λ
 
 - λ is chosen from 0, 0.01 and 0.1 by the weighted error of D̂ on validation scenes.
 - B is compared with A on the same patches, separately for D = 0–8 and 8–33. The ranges 33–60 and 60–100
-  belong to the optional large-D stage. If B does not beat A there, we say so and use A.
+  belong to the optional large-D stage.
+- In the closed loop on the validation scenes, B passes if, against the scene-curve A, its typical error is
+  smaller at 13–30 and 30–56 px, its bias is no worse by more than 0.3 px, and it is no more than 0.3 px worse
+  at 2–13 px. If B does not pass, we say so and use A.
 - Beyond the largest blur it was trained on, B hands over to A.
 
 **How to read the network.** If BokehNet's error did not depend on the image, the U-Net would have
@@ -450,11 +508,11 @@ first, then at the **untiled** mode, and then compares them.
 | --- | --- | --- |
 | 1. Response curve (5.1) | done: about 15% too little blur | done: 8–16% too much at D = 8 to 30 |
 | 2. No correction, 4 scenes (5.2) | mean error 4.48 px | mean error 1.49 px |
-| 2. Correction A (5.2) | one scene only: 9.2 → 7.2 px | the same 4 scenes: 1.49 → 1.22 px |
-| 3. Correction B (5.3) | no data yet | 240 runs collected, not trained |
+| 2. Correction A (5.2) | card-curve A, one scene: 9.2 → 7.2 px. A 16 px sharp spot per tile fixes a flat card. Anchor A and tile-aware A: one scene run, 4 scenes *pending* | card-curve A, 4 scenes: 1.49 → 1.22 px. Scene-curve A, 18 validation scenes: 10.9 → 3.75 px at 30–56 px |
+| 3. Correction B (5.3) | no data yet | trained; better offline, but not in the loop: we keep A |
 | 4. Final evaluation (5.4) | *pending* | *pending* |
 
-The two results for Correction A come from different tests, so don't compare them with each other.
+The results for Correction A come from different tests, so compare only numbers within one row of a table.
 
 ### 5.1 Stage 1: the response curve
 
@@ -661,8 +719,57 @@ mean error from 4.5 to about 3.4 px. A curve that also knows the lowest D in the
 20 px or more, but smaller blurs are unreliable (Section 5.1.1). Of the 25 planes in such tiles, 20 want less than
 20 px. So the 2.1 px above is probably too optimistic.
 
-**Still missing:** Correction A has been run with tiles on one scene only, and the version that knows the tiles is not
-built.
+**A sharp spot per tile brings the blur back.** We asked for D = 12 everywhere on the brick card, the case where
+part of the image stays sharp, and then added a window of D = 0 at the centre of each of the 9 tiles (Figure 29b).
+
+| | No windows | Windows of 16 px |
+| --- | --- | --- |
+| regions blurred | 89% | 100% |
+| median blur | 15.1 px | 22.8 px |
+| against the curve (21.8 px) | 0.69 | 1.05 |
+
+Without windows, one tile stays at about 2 px. With nine windows of 16 px, the whole card blurs evenly and within 5% of
+the curve. 16 px was the smallest size we tried, and it passed the rule fixed beforehand, so the anchor A uses it.
+This is one card at one D. Smaller windows were not tried.
+
+![Anchor test](figures/phase3_anchor_test.png)
+
+**Figure 29b.** Top: D = 12 everywhere. Bottom: the same, with nine 16 px windows of D = 0 (red squares).
+Left: the map. Middle: BokehNet. Right: measured blur per patch.
+
+**The tile model.** We fitted the three band curves of the tile-aware A (Section 4.4.2) on all tiled calibration
+data: the 24 uncorrected closed-loop runs, the Phase 2 probe maps and the constant-map runs, 3,022 readings in all
+(Figure 29c). Predicting each scene from the other three, the mean error is:
+
+| No correction | Card-curve A | Tile model |
+| --- | --- | --- |
+| 4.48 px | 3.35 px | 1.89 px |
+
+![Tile model](figures/phase3_tile_model.png)
+
+**Figure 29c.** The three band curves. Left: the tile holds something sharp. Right: nothing in it is sharp, with the
+dead zone below D ≈ 12.
+
+- **The "something sharp" band** follows the data from D = 0 to 40.
+- **The "nothing sharp" band** shows the dead zone, and has no readings between D = 12 and 15, nor between 22 and 30.
+- **The middle band** has data only up to D ≈ 20, and goes flat at 38 px from D = 25. Pixels in that band that want
+  more cannot be reached.
+
+**The closed loop, first scene (preliminary).** One scene with six lens settings, typical error in px (bias):
+
+| Wanted blur | Planes | No correction | Card-curve A | Anchor A | Tile-aware A |
+| --- | --- | --- | --- | --- | --- |
+| 2–13 px | 16 | 2.61 (−2.12) | 2.83 (−1.64) | 1.54 (+1.42) | 2.47 (+1.77) |
+| 13–30 px | 8 | 7.31 (−6.71) | 6.11 (−4.17) | 4.11 (+2.66) | 2.49 (−1.78) |
+| 30–56 px | 3 | 6.23 (+0.98) | 9.54 (+8.40) | 12.02 (+13.31) | 6.19 (+9.68) |
+
+- **Both new versions remove the stuck planes.** With the card-curve A, planes behind the focus that want
+  10–23 px still come out at about 2 px. With anchors or the tile model, they follow the wanted blur up to about 25 px.
+- **At 13–30 px the tile-aware A is best,** 2.49 against 7.31 px.
+- **At 30–56 px every correction overshoots,** but this band has 3 planes. Their tiles already hold something sharp, so
+  BokehNet gave them about the right blur without correction.
+
+The four-scene loop (72 runs) is *pending*, and so is the image cost of the anchors.
 
 #### 5.2.2 Untiled: close on simple scenes, too much blur on varied ones
 
@@ -707,11 +814,30 @@ correction, cover 120 more varied scenes. We took the patches that pass our vali
 **Figure 31.** Untiled, no correction. Most training scenes lie above the dotted line, and above the curve that we
 measured on flat cards.
 
-A curve refitted on these scenes would lower the typical error at 30–56 px from 9.2 to about 4.7 px, on scenes it
-was not fitted on. The rest differs from scene to scene, so no single curve can remove it. This is what
-B could learn. These are predictions, not new runs. We do not know yet why these scenes get more blur. In a
-simulation with known blurs, the ruler was off by only about 1 px on such patches, so it is
-probably not the cause.
+We do not know yet why these scenes get more blur. In a simulation with known blurs, the ruler was off by only
+about 1 px on such patches, so it is probably not the cause.
+
+**The scene-curve A on unseen scenes.** We ran the 18 validation scenes, two cameras each, with the card-curve A and
+the scene-curve A (Section 4.4.1). Before the run, a re-render without correction matched the collected images
+pixel for pixel, so the loop reproduces the collection. Typical error in px (bias), on the 10,772 patches valid in
+all three outputs:
+
+| Wanted blur | Runs | No correction | Card-curve A | Scene-curve A |
+| --- | --- | --- | --- | --- |
+| 2–13 px | 21 | 1.24 (+1.24) | 0.79 (+0.58) | **0.69** (−0.13) |
+| 13–30 px | 24 | 3.62 (+3.62) | 2.24 (+1.92) | **1.69** (+0.44) |
+| 30–56 px | 23 | 10.90 (+10.90) | 7.39 (+6.02) | **3.75** (+0.50) |
+| 56+ px (not judged) | 5 | 14.88 (+14.88) | 8.54 (+8.33) | 5.21 (−1.84) |
+
+![Validation loop](figures/phase3_val_loop.png)
+
+**Figure 31b.** Measured against wanted blur on the validation scenes, one dot per run and 4 px band of r\*.
+
+- **The scene-curve A passes all three parts of its rule.** At 30–56 px the error falls by about two thirds against no
+  correction, and by half against the card-curve A. The bias is close to zero in every judged band.
+- **Our prediction was cautious.** Scored on the uncorrected outputs, it gave 1.92 and 5.31 px at 13–30 and 30–56 px.
+  The loop gives 1.69 and 3.75.
+- **What is left differs from scene to scene.** That is what a network that sees the image could still learn.
 
 **Point lights** still fail. Only 11 of 38 could be measured without correction and 9 with A, and those were
 typically 18 and 12.5 px off.
@@ -746,9 +872,11 @@ is exactly right.
 | | Median error | Mean error | Bias |
 | --- | --- | --- | --- |
 | tiled, no correction (Genfocus default) | 2.61 px | 4.48 px | −3.24 px |
-| tiled, Correction A | *not run* | *not run* | *not run* |
+| tiled, card-curve A, anchor A, tile-aware A | *pending* | *pending* | *pending* |
 | untiled, no correction | 0.99 px | 1.49 px | +0.73 px |
-| untiled, Correction A | 0.99 px | 1.22 px | −0.16 px |
+| untiled, card-curve A | 0.99 px | 1.22 px | −0.16 px |
+
+The tiled rows with correction come from one scene only so far (Section 5.2.1).
 
 **Removing the tiles did most of the work.** With tiles, 21 of the 68 planes that want more than 5 px stayed
 sharp. Without tiles, one did.
@@ -765,7 +893,7 @@ Step 4, and [tiled_correction_analysis.md](experiments/tiled_correction_analysis
 
 ### 5.3 Stage 3: Correction B
 
-#### 5.3.1 Both modes: the overfit test blocks training
+#### 5.3.1 Both modes: the overfit test, failed twice, then passed
 
 **The first overfit test failed, although its number looked perfect.** The classic first test is to
 memorise a tiny dataset. On 4 runs with λ = 0, the error of D fell from 8.76 to 0.19 Genfocus units
@@ -784,17 +912,28 @@ on untiled data, so the dashed line says nothing about how good A is.
 
 > **Why we changed: the loss covers whole areas.** Each patch now counts with its middle 8 × 8 map pixels.
 > Neighbouring patches touch, so the network cannot get away with dots. The
-> dots are no longer rewarded, but the test **still does not pass**: in 300 steps the error fell only from
-> 8.8 to 6.9. The cause is not known yet, and real training waits for it.
+> dots are no longer rewarded, but the test still did not pass: in 300 steps the error fell only from
+> 8.8 to 6.9.
 
-Tiled and untiled B share this code, so neither can be trained before the test passes.
+**The cause was the start.** B's addition started small and noisy: a scale of 0.1 and a randomly initialised last
+layer. So B began slightly worse than A, and learned far too slowly. Now the last layer starts at zero and the scale
+at 1, so B equals A at the start and every step can only build on it. With that, 1000 steps at learning rate 0.003
+memorised the 4 runs: the error of D fell from 1.93 (A) to 0.055, both for D = 0–8 and 8–33, and 98.4% of the pixels
+ended within 0.5 (Figure 35b). The maps show whole patches corrected, not dots.
+
+![Overfit test passed](figures/phase4_overfit_passed.png)
+
+**Figure 35b.** The overfit test that passed: the error of D over the middle of the patches, against A.
+
+The real trainings keep learning rate 0.001. The higher rate was needed only to memorise 4 images in 1000 steps.
 
 #### 5.3.2 Tiled: no data yet
 
-A tiled B needs its own training runs (about 11 GPU-hours) and an input that shows where the tiles are. We decide on it
-after the version of Correction A that knows the tiles, because B has to beat that one.
+A tiled B needs its own training runs (about 11 GPU-hours) and an input that shows where the tiles are. We decide on it,
+and on which version of A it starts from, after the four-scene tiled loop of Section 5.2.1, because B has to beat the best
+tiled A.
 
-#### 5.3.3 Untiled: data collected, not trained
+#### 5.3.3 Untiled: trained, better offline, not better in the loop
 
 **The data.** All 240 runs with D up to 33 are collected, on 120 scenes. B trains on these. The 120 runs for
 D = 33 to 100 are kept for the optional large-D stage.
@@ -813,19 +952,68 @@ was probably the ruler mixing two depths, not BokehNet.
 > curve here. Untiled BokehNet blurs more at large D, so some overall red is expected. Compare objects
 > with a similar D.
 
-**Pending: Correction B on validation scenes.** The tiled table follows once its plan is fixed.
+**Training.** B trained on the 204 train runs, one job per λ. On the validation scenes the weighted error of D was
+0.728 for λ = 0, 0.744 for 0.01 and 0.741 for 0.1, one seed each. By the rule fixed beforehand, λ = 0. The smoothness
+term makes no real difference. Training and validation error end equal (0.741 and 0.745), and both stop falling after
+epoch 60–80, so B does not overfit (Figure 36b).
 
-| | No correction | A | B |
+![Training curves](figures/phase4_train_curves.png)
+
+**Figure 36b.** Training and validation error of B, λ = 0.
+
+**Offline, B beats A.** Given the measured blur r of the validation runs, how close is the D each method names to the D
+that was really asked for? Error of D in Genfocus units, 36 runs:
+
+| | Scene-curve A | B | Change |
 | --- | --- | --- | --- |
-| error of D, requests of 0–8 | – | *pending* | *pending* |
-| error of D, 8–33 | – | *pending* | *pending* |
-| median blur error in a closed loop (px), our lenses | *pending* | *pending* | *pending* |
+| weighted (the loss) | 0.855 | **0.728** | −15% |
+| plain, D = 0–8 | 0.83 | **0.73** | −12% |
+| plain, D = 8–33 | 2.12 | **1.69** | −20% |
+
+About 39% of A's error is a constant offset for a whole run: one scene blurs too much, another too little. B removes
+about the same share of that part as of the rest. Where A is far off for a whole run, B moves D the other way, so it
+partly learns "this scene blurs too much" from the image (Figure 36c).
+
+![Validation samples](figures/phase4_val_samples.png)
+
+**Figure 36c.** Four validation runs, evenly spaced in the list: image, A, B, the true D, and what B added.
+
+**In the loop, B does not beat A.** We rendered the 36 validation runs once more, now with B's map. Typical error in
+px:
+
+| Wanted blur | No correction | Scene-curve A | B | Runs where B wins |
+| --- | --- | --- | --- | --- |
+| 2–13 px | 1.28 | **0.76** | 0.98 | 9 of 21 |
+| 13–30 px | 3.62 | **1.69** | 1.97 | 7 of 24 |
+| 30–56 px | 10.53 | **3.75** | 5.32 | 10 of 23 |
+
+(The numbers for A differ slightly from Section 5.2.2 at 2–13 px, because the patches valid in all outputs differ
+when B is one of them.)
+
+![B in the loop](figures/phase4_closed_loop.png)
+
+**Figure 36d.** Measured against wanted blur on the validation scenes, for A and B.
+
+- **B fails its rule** at 13–30 px (error not smaller, bias worse by 1.35 px) and at 30–56 px (error not smaller). It still
+  beats no correction and the card-curve A.
+- **B asks for too little blur at large D.** Its bias grows more negative with the blur: −0.91 px at 13–30 px and
+  −3.78 px above 56 px. Given the clean wanted blur as input, as in the loop, it names 1.0 too little D at D = 16–24
+  and 1.6 too little at 24–34, while A is within 0.1.
+- **A likely reason is the difference between training and use.** B learns from measured blur, which is noisy and only
+  known on a grid of patches. In use it gets the clean wanted blur everywhere. This fits what we see, but we have not
+  proven it.
+- **Outside the valid patches, B moves the map** by more than 1 unit on 30% of the area. The loop cannot judge those
+  regions.
+
+> **Why we changed: the final test keeps A for untiled.** The rule for B was fixed before the loop, and B did not meet
+> it. We report B as "seeing the image did not help, in this form" and carry the scene-curve A into the final test.
+> There is no second attempt before the deadline.
 
 Ranges above D = 33, and stronger virtual lenses, are left to the optional large-D stage.
 
 ### 5.4 Stage 4: final evaluation (pending)
 
-Planned: 8 locked test scenes × 4 lens settings × 3 methods × 2 seeds, for one mode. The lenses are the
+Planned: 8 locked test scenes × 4 lens settings × 2 seeds, with the methods below. The lenses are the
 realistic ones (blur up to 56 px, D ≤ ≈33), so the results hold for that range. An optional last stage
 re-renders the same scenes with stronger lenses (100–250 px).
 Testing both modes doubles the runs, which is still to be decided. The
@@ -833,16 +1021,20 @@ project's targets are:
 
 - a blur error at least 30% lower than without correction,
 - image similarity to Blender's render that does not get worse, and
-- B better than A.
+- B better than A. For untiled B this already failed on the validation scenes (Section 5.3.3).
 
 | | Blur error | Change | LPIPS | SSIM | PSNR |
 | --- | --- | --- | --- | --- | --- |
 | tiled, no correction | *pending* | – | *pending* | *pending* | *pending* |
-| tiled, Correction A | *pending* | *pending* | *pending* | *pending* | *pending* |
+| tiled, card-curve A | *pending* | *pending* | *pending* | *pending* | *pending* |
+| tiled, anchor A | *pending* | *pending* | *pending* | *pending* | *pending* |
+| tiled, tile-aware A | *pending* | *pending* | *pending* | *pending* | *pending* |
 | tiled, Correction B | *pending* | *pending* | *pending* | *pending* | *pending* |
 | untiled, no correction | *pending* | – | *pending* | *pending* | *pending* |
-| untiled, Correction A | *pending* | *pending* | *pending* | *pending* | *pending* |
-| untiled, Correction B | *pending* | *pending* | *pending* | *pending* | *pending* |
+| untiled, scene-curve A | *pending* | *pending* | *pending* | *pending* | *pending* |
+
+Untiled B is not in the final test, because it lost to A on the validation scenes. For anchor A the image scores
+matter most: they show what the sharp spots cost.
 
 LPIPS, SSIM and PSNR are standard scores of how similar two images are.
 
@@ -861,19 +1053,28 @@ find one, but several effects do not fit it:
 | Offsets between textures | no | perhaps: it sees the image |
 | Dead zone (mostly gone without tiles) | no | perhaps: it sees the whole map |
 | Point lights | no | no: no map we tried makes a disc |
-| Tiling | only a small part, unless it knows the tile | perhaps, if it knows the tiles |
-| Too much blur without tiles | partly | perhaps: what remains differs between scenes |
+| Tiling | the card-curve A only a small part; a sharp spot per tile, or a model of the tiles, much more (one scene so far) | perhaps, if it knows the tiles |
+| Too much blur without tiles | mostly, with a curve fitted on varied scenes | in principle; our B did not beat A in the loop |
 
 **A controlled test can miss how a model behaves in use.** Our curve looked reliable on probe maps, and
 then failed on the first realistic scene. Running that one example before the large batch saved us from
 testing a correction on 24 cases where it could not work.
 
+**An offline win is not a win in use.** B named the requested D 18% better than A on held-out scenes, and still lost
+in the loop. The two tests ask different questions: offline, B reads a noisy measured blur on a grid of patches; in
+use, it gets the clean wanted blur everywhere. Only the loop measures what a user gets.
+
+**Where the data came from mattered more than the model.** The same kind of curve, fitted on varied scenes instead
+of flat cards, cut the error at large blurs by half. Most of what we first blamed on "content" was a different
+average behaviour on realistic scenes.
+
 ### Limitations
 
-- **The closed loop used one seed and simple scenes** of flat, textured planes. On the training scenes untiled
-  BokehNet does clearly worse, and no correction has been run there yet. The tiled mode was not tested on them.
-- **A was tested on the scenes we used to develop it.** The curve comes from separate texture cards, but
-  only the locked test scenes give an independent number.
+- **The closed loops used one seed.** The tiled ones also use only simple scenes of flat, textured planes, and the
+  tiled mode was not tested on the varied scenes.
+- **The tiled corrections were developed and tested on the same 4 calibration scenes.** The untiled scene-curve A
+  was checked on separate validation scenes, but only the locked test scenes give a fully independent number.
+- **The anchor size was chosen on one flat card at one D.** Windows smaller than 16 px were not tried.
 - **All data is synthetic.** BokehNet may behave differently on real photos.
 - **The top of both curves is uncertain.** With tiles, only 12 boxes passed at D = 100, and the textures
   differ by 17.5 px. Without tiles, none passed.
@@ -888,17 +1089,18 @@ testing a correction on 24 cases where it could not work.
 
 1. Why do the training scenes get more blur than the untiled curve predicts?
 2. How does Correction A do above 56 px?
-3. Can the map give blurs below 20 px in a tile with nothing sharp? One idea is to add a small sharp spot to the tile.
-4. Does looking at the image help, or is a good curve enough?
+3. Can the map give blurs below 20 px in a tile with nothing sharp? On a flat card, yes: a 16 px sharp spot per tile
+   is enough. Whether it holds in scenes, and what the spots cost the image, is still open.
+4. Does looking at the image help, or is a good curve enough? For untiled, in the form we tried, a good curve was
+   enough. A B trained on the clean wanted blur, as it gets in use, might do better.
 
 ### Next steps
 
-1. Find out why B fails its overfit test, and fix it. This blocks B in both modes.
-2. **Untiled:** refit A on the training scenes (cameras 0–1) and test it in a closed loop. Then train B on the
-   240 runs. The 120 runs for D = 33 to 100 wait for the optional large-D stage.
-3. **Tiled:** test whether a small sharp spot in the map makes the rest of the tile blur correctly. Then choose how
-   Correction A should handle the tiles, and only after that decide on B.
-4. Write down the final evaluation protocol, and only then unlock the test scenes.
+1. **Tiled:** finish the four-scene loop for the card-curve A, the anchor A and the tile-aware A, with the image cost
+   of the anchors, and judge each against its rule.
+2. **Tiled B:** decide whether to collect its data, and which tiled A it starts from.
+3. Write down the final evaluation protocol, and only then unlock the test scenes.
+4. Optional: the large-D stage, with the 120 runs for D = 33 to 100 already collected.
 
 ## References
 
@@ -945,3 +1147,13 @@ All dates are in December 2026.
 | 20 | Front or behind focus | saved, but not given to the network for now | the full closed loop will show if it matters |
 | 20 | Train B from scratch too? | no, only on top of A | little data; the price is not knowing how much A helped |
 | 20 | Network size | 1–2M parameters | a larger one would memorise about 100 scenes |
+| 22 | Refit untiled A on the training scenes? | yes, train split only | the card curve underestimates varied scenes |
+| 22 | How to count patches in the refit | each patch equal, one median per bin of D | counting each run equally was biased at small blurs |
+| 22 | Success rules for A (tiled and untiled) and B | smaller error at 13–30 and 30–56 px, bias closer to 0, at most 0.3 px worse at 2–13 px | fixed before any result |
+| 22 | Which tiled correction? | both: anchor A and tile-aware A, plus the card-curve A | they answer different questions; the final test compares them |
+| 22 | Where the anchors go | one per tile, where the wanted blur is lowest | a sharp spot is least wrong there |
+| 22 | Tile model | one curve per band of q, mixed linearly | simple, and enough data in each band |
+| 22 | Anchor size | 16 px, by a rule fixed beforehand | the smallest size tried, and it passed |
+| 22 | Smoothness weight λ for B | 0 | lowest validation error; the three values differ by 2% |
+| 22 | Learning rate for B | 0.001 | 0.003 was needed only for the memorising test |
+| 22 | Untiled B lost to A in the loop | accept; the final test carries the scene-curve A | the rule was fixed before the run |
