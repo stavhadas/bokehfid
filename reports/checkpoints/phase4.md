@@ -8,8 +8,8 @@
 
 **Status (2026-12-22): untiled finished; tiled in progress.** Untiled: Steps 1–7 done, and B's second form (a forward model)
 tested too. Neither form beats the refitted A, so untiled Phase 5 uses the refitted A and B is reported as a negative result.
-Still open for untiled: the students' reflection questions, the reading of r − g(D) (Step 3) and "structure or noise" (left to
-after Phase 5). Tiled: 240 runs being collected for the forward model; the rest waits for the tiled A (Phase 3).
+Still open for untiled: "structure or noise" for B's addition (left to after Phase 5). The reading of r − g(D) and the
+reflection questions are Claude's drafts, written at the students' request, for them to check. Tiled: 240 runs being collected for the forward model; the rest waits for the tiled A (Phase 3).
 
 | Step | Status |
 | --- | --- |
@@ -163,7 +163,28 @@ runs there are none above 33. After the confidence rule there will be fewer.
 
 In the last panel of the figure, r − g(D): is there structure, or only noise?
 
-**What we see in the one-scene figure:** pending (students).
+**What we see in the one-scene figure** (Claude's draft, 22 December, written at the students' request; check it):
+
+The figure's last panel used the old *tiled* curve, so its even red is mostly "untiled blurs more than tiled", not
+BokehNet's error. With the untiled curve refitted on the train scenes, the residual r − g(D) splits into three parts:
+
+| | first pair (train_0000_0, 360 valid patches) | 36 validation runs, median (10-90%) |
+| --- | --- | --- |
+| constant offset for the whole run | −2.8 px (−5%) | +0.5 px (−2.3 to +5.3 px; −14% to +16%) |
+| spread around it | 6.2 px | 3.8 px (0.5 to 10.6) |
+| share of that spread between objects (patches grouped by D, to 1 unit) | 38% | 30% (2% to 80%) |
+| correlation of what is left, patches two apart (no shared pixels) | −0.12 | 0.30 (−0.06 to 0.47) |
+
+- **There is structure, mostly at the level of whole runs and whole objects.** Each run has its own offset, up to ±15%, larger
+  than Phase 2's seed noise at the same blur (0.4-3 px), and about a third of the rest is shared by the patches of one object.
+- **Inside an object it is close to speckle:** neighbours two patches apart barely agree (0.30 median, −0.12 on the first pair).
+- **But the image does not predict the structure.** The forward model, which sees the image, explains only 3% of the error
+  (validation, Step "B, second form"). So the structure comes from something the network cannot read off a 256 px image.
+  The likeliest candidate is the seed: every run has one seed, and a seed can shift a whole run. Untested: rendering a few
+  validation runs again with a second seed would show whether the run offsets follow the scene or the seed.
+- **Answer to Step 3:** structured in appearance (objects and runs in one colour), noise for B's purposes (not predictable
+  from what B sees).
+
 
 - Whole objects or textures in one colour: BokehNet's error depends on content, and B has something to
   learn.
@@ -316,6 +337,36 @@ validation runs, the closed loop on one scene, then all 36.
   until after Phase 5.)
 - **Tiled pilot:** 363 and 374 valid of 961 patches (untiled: 373 per run); 120 scenes, 240 runs, about 125 s per run.
 
+## Reflection questions (Claude's draft, 22 December, written at the students' request; check it)
+
+**1. B learned BokehNet on our Blender style. What would we expect on real photos, and how would we test it?**
+Correction A should transfer better than B. A only describes how BokehNet turns a number in the map into blur, which is
+mostly about the model and not the picture. B's image-dependent part learned Blender textures, lighting and perfectly sharp
+all-in-focus inputs; real photos have sensor noise, compression, slight blur in the "sharp" input, and depth maps that come
+from an estimator and are wrong near edges. Since untiled B found almost nothing to learn from the image, there is also
+little to lose. **Test:** the ruler needs no ground truth, only the sharp input and BokehNet's output. Take real photos shot
+at a small aperture (nearly all in focus), ask BokehNet for constant maps D = 0, 5, ..., 33 (no depth needed), and measure r
+with the same ruler and validity rules. Compare that curve with the Blender curve: if they agree, A transfers. For B, add
+real photos with an estimated depth map and run the closed loop on them, judging only patches far from depth edges.
+
+**2. If B wins on validation but not on the test scenes (Phase 5), what are the two likeliest reasons?**
+(a) **The test scenes are a different distribution.** Validation scenes are procedural, like the training scenes (other
+assets, same generator); the test scenes are hand-made scenes with physical lenses (f/1.8, f/2.8) and emissive spheres, so
+B meets maps and content it never saw. (b) **Validation was used to choose.** λ, the epoch and the learning rate were picked
+on 18 validation scenes with one seed each, so the validation number is optimistic, and differences under about 0.3 px are
+within seed noise. We already saw a third reason inside Phase 4: an offline win (error of D) that did not survive the
+closed loop, because the offline metric is a proxy.
+
+**3. Could we have trained C end to end through BokehNet? What would it cost?**
+In principle yes: render with C's map, measure the blur, and backpropagate the error into C. Two things stand in the way.
+**Memory and time:** the gradient has to go back through all 28 sampling steps of a 12B-parameter FLUX transformer at 1024
+px. Storing the activations of 28 steps does not fit in 80 GB, so it needs gradient checkpointing, which roughly triples the
+cost: about 3 minutes per training example instead of 60 s for one render, and thousands of examples over many epochs is
+weeks of A100 time. **The ruler is not differentiable:** it picks the best of a list of trial blurs per patch; a soft
+version (a weighted average over the trial blurs) would be needed. The cheap middle way is the one B's second form takes: a
+small network learns BokehNet-plus-ruler as a differentiable stand-in, and the correction is found through it. That only
+works if the stand-in is accurate, which here it is no more than the curve itself.
+
 ## Decisions we made
 
 - 2026-12-22: **no untiled closed loop for the forward model.** It moves A's map by under 1%, so the loop would give A
@@ -369,7 +420,7 @@ validation runs, the closed loop on one scene, then all 36.
 | Training scenes (planned: 102 train, 18 validation) | 102 train, 18 validation: 204 + 36 runs (cameras 0 and 1) |
 | Valid patches, train / validation | 76,163 / 10,867 |
 | Time per BokehNet run, with measuring (A100, 28 steps) | untiled **60 s** (about 6 s of it measuring; 240 runs, nearly all 58–60 s). Tiled about 125 s (about 15 s measuring; first runs of the tiled collection) |
-| What r − g(D) looks like | the students' reading of the first collected pair is still open (see Figures). Evidence since: the forward model, which sees the image, predicts r only 3% better than g on validation, so on untiled runs r − g(D) is mostly not predictable from the image |
+| What r − g(D) looks like | structured per run (offset up to ±15%) and per object (about a third of the rest), speckle inside objects; but not predictable from the image (forward model: 3%). See Step 3 (Claude's draft, at the students' request) |
 | Overfit test (4 runs, λ = 0, 300 epochs) | not passed. Error of D at the patch centres: 8.76 → 0.19 (λ = 0) and 0.14 (λ = 0.1). In the rest of the valid area: 8.91 and 8.66, against 8.76 for A |
 | Overfit test again, with the new loss and patch rule (same 4 runs, λ = 0, 300 epochs, laptop CPU) | not passed. Plain error of D over the middle of the patches: 8.82 → 6.90 (D = 0–8: 3.96 → 1.71; D = 8–33: 9.14 → 7.23). That run used the tiled curve, so A's error was 8.8 |
 | Cause, and the fix (22 December) | The residual started small and noisy: `scale` 0.1 and a randomly initialised last layer, so B learned far too slowly. Now the last layer starts at zero and `scale` at 1, so **B equals A at the start**. Then 300 epochs at lr 0.001 on the 4 runs (refit curve, A's error 1.93) reached 1.03 (laptop and GPU), still falling, and the learning rate decays to 0 at epoch 300 |
@@ -406,8 +457,8 @@ validation runs, the closed loop on one scene, then all 36.
 RESULTS
 - training scenes: 120 (val 18); valid patches: train 76,163 / val 10,867  (untiled; tiled: being collected,
   first two runs 363 and 374 of 961)
-- what the r - g(D) residual looks like (structured / noise): students' reading open; the forward model predicts
-  r only 3% better than g from the image, so it is mostly noise for untiled runs
+- what the r - g(D) residual looks like (structured / noise): structured per run (+-15%) and per object, speckle
+  inside objects; not predictable from the image (forward model 3%), so noise for B's purposes
 - overfit test: passed after two failures (start B equal to A; 1000 epochs at lr 0.003): error of D 0.055 (A 1.93).
   Second form: error of r about 0.1 px
 - lambda_TV chosen: 0 ; val MAE D: A 1.47 vs B 1.20 (weighted 0.855 vs 0.728)  (untiled)
