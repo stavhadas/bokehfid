@@ -145,7 +145,7 @@ methods: no correction, Correction A (the tiled card curve, inverted), the tile-
       success rule as untiled; B's base decided after this step). Details: [phase3.md](checkpoints/phase3.md), Step 7.
 - [x] **Claude:** wrote the code, with tests: the anchor test, the tile-model fit, the three tiled A's, the closed
       loop, the analysis and `jobs/phase3_tiled.sh`. Commit and push first (the job's `git pull` needs it).
-- [ ] **Anchor test, the reference and the smallest window first** (2 runs, about 6 min), and look at `sheet.png`:
+- [x] **Anchor test, the reference and the smallest window first** (done 22 December: **16 px passes**, so the other sizes were not needed) (2 runs, about 6 min), and look at `sheet.png`:
 
   ```bash
   runai-bgu submit python -n anchor-one -c 8 -m 64Gi -g 1 --conda bokehfid --backoff-limit 0 -- "cd ~/bokehfid && git pull && source jobs/env.sh && bash jobs/phase3_tiled.sh anchor --size 0 --size 16"
@@ -162,7 +162,7 @@ methods: no correction, Correction A (the tiled card curve, inverted), the tile-
   ```
 
   The window size follows from the rule in phase3.md (`summary.json` says which). Tell Claude the size.
-- [ ] **Tile model** (no GPU work, needs the depth of all four scenes, so it runs on the cluster; a minute or two).
+- [x] **Tile model** (done 22 December: held-out mean error 1.89 px, against 3.35 for D alone) (no GPU work, needs the depth of all four scenes, so it runs on the cluster; a minute or two).
       It can run while the anchor test runs:
 
   ```bash
@@ -177,7 +177,7 @@ methods: no correction, Correction A (the tiled card curve, inverted), the tile-
   Look at `tile_model.png` (three bands; does the "nothing sharp" band bend away from r = 2D?) and at the held-out
   numbers in the log: the same measure as in the tile analysis, where a boosted-tree model reached 2.1 px mean
   error against 3.4 px for D alone. This model has to be about as good, or it is not worth inverting.
-- [ ] **Closed loop, one scene first** (18 runs, about 40 min), with the anchor size (here 64: use the real one):
+- [x] **Closed loop, one scene first, then all 72 runs** (done 22 December, anchor size 16 px):
 
   ```bash
   runai-bgu submit python -n tiled-one -c 8 -m 64Gi -g 1 --conda bokehfid --backoff-limit 0 -- "cd ~/bokehfid && git pull && source jobs/env.sh && bash jobs/phase3_tiled.sh loop --scene texture_00 --anchor-px 64"
@@ -194,8 +194,9 @@ methods: no correction, Correction A (the tiled card curve, inverted), the tile-
   scp -r stavhad@bhn20:bokehfid/runs/phase3/closed_loop runs/phase3/
   scp stavhad@bhn20:bokehfid/runs/phase3/phase3_tiled_closed_loop.png reports/figures/
   ```
-- [ ] Judge each tiled A against the rule (the analysis prints the verdict), compare with no correction (4.5 px mean
-      error) and untiled (1.5 px).
+- [x] Judge each tiled A against the rule (22 December): **none of the three passes** (all fail at 30-56 px, where the
+      near planes overshoot). All three are reported. **Tiled B starts from the tile-aware A** (students). Table:
+      [phase3.md](checkpoints/phase3.md), Step 7, Results. **Phase 3 is finished.**
 
 ### The tiled B: B's second form (forward model), decided 22 December
 
@@ -249,7 +250,9 @@ collected. All of this can start now; nothing waits for Phase 3.
   scp -r stavhad@bhn20:bokehfid/runs/phase4/val_loop_fwd runs/phase4/
   python scripts/analyze_b_loop.py --b-method B_fwd
   ```
-- [ ] **Waits for Phase 3 (tiled):** which tiled A is B's baseline and the numbers to beat; whether the final tiled maps
+- [ ] **Tiled B's base is the tile-aware A** (decided 22 December). Its numbers to beat, typical error at 2-13 / 13-30 /
+      30-56 px: 2.45 / 2.85 / 5.50 px (calibration scenes). To do in Phase 4: build the tiled forward model on the tile
+      model instead of the card curve. Still open: whether the final tiled maps
       carry anchor windows (the collected maps have none); then the tiled training, its closed loop, and the tiled line of
       Checkpoint 4.
 

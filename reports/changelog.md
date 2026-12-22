@@ -9,7 +9,7 @@
   | | Tiled | Untiled |
   | --- | --- | --- |
   | Response curve | done: too little blur (about 1.7 px per unit of D up to 30) | done: too much (about 2.2 px per unit) |
-  | Correction A | tried on one scene: mean error 9.2 → 7.2 px | tried on 4 scenes: 1.49 → 1.22 px |
+  | Correction A | done: three versions on 4 scenes; none passes the rule; tile-aware A best at 13-30 px (6.58 → 2.85 px) and B's base | done: scene-curve A on 18 validation scenes, 30-56 px 10.9 → 3.75 px |
   | Correction B | second form (forward model) written; 240 tiled runs being collected | first form: better offline, worse than A in the loop; second form: nothing to learn beyond the curve. Keeps A |
 
 - **The two modes fail differently.** Tiled: the blur is right only if the same tile also holds something sharp.
@@ -18,12 +18,29 @@
   inverted at use time, is written and is first tested on the untiled data; the tiled data for it is being collected.
 - **Corrections and the final test cover blur up to 56 px (D up to about 33).** Larger D moved to a new optional
   Phase 6.
-- **Not known yet:** how to get less than 20 px of blur in a tile with nothing sharp. Next idea: add a small sharp spot
-  to the map.
+- **Tiled, small blurs:** a 16 px sharp spot per tile makes a tile with nothing sharp blur as asked (anchor test).
 
 Background: [paper.md](paper.md). Next jobs and their commands: [todo.md](todo.md).
 
 ## Tuesday, 22 December
+
+### Result: Phase 3 finished; the tiled corrections (Step 7)
+
+- **Anchor test:** with nine 16 px sharp windows, a flat brick card asking for D = 12 blurs everywhere (100% of patches,
+  median 22.8 px against 21.8 from the curve); without them 89%, median 15.1 px. The anchor A uses 16 px.
+- **Tile model:** held-out mean error 1.89 px on the 4 calibration scenes, against 3.35 for D alone and 4.48 without
+  correction.
+- **Tiled closed loop (72 runs), typical error at 2-13 / 13-30 / 30-56 px:** no correction 2.56 / 6.58 / 4.33; card-curve
+  A 2.54 / 5.79 / 6.10; anchor A 1.58 / 3.19 / 10.27; tile-aware A 2.45 / 2.85 / 5.50. **None passes the rule:** all
+  fail at 30-56 px, where the 4 nearest planes already blurred about right and every correction overshoots them. Anchors
+  and the tile model remove the planes that stayed sharp. Anchors cost 0.2 dB PSNR around the windows.
+- **Decided (students):** all three tiled A's are reported; **tiled B starts from the tile-aware A** (its code changes
+  later, in Phase 4). A mix of the three by blur size was discussed and not taken.
+- The paper is rewritten as a finished paper (Phases 1-4), with these results.
+- **Checkpoint 3 (final) run on the tutorial:** Phase 4 now names the tile-aware A as tiled B's base, with its numbers to
+  beat; Phase 5 lists the methods per mode (untiled 4, tiled 5), adds the anchor cost and the per-band breakdown, and
+  budgets about 15 GPU-hours; Phase 6 warns that the scene curve and the tile model have no data at large D; Phase 7
+  starts from the paper draft.
 
 ### Untiled Phase 4 finished
 

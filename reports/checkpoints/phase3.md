@@ -4,9 +4,10 @@
 with stronger virtual lenses, is the optional Phase 6.**
 
 **Status: Steps 1–4 done (2026-12-20). Step 6 (untiled refit): code and tests done and the success rule fixed. The
-weighting is decided (1a, 2026-12-22) and the curve is fitted; the validation loop is done (36 runs) and the scene-curve A passes the rule. Step 7 (tiled): all the
-code and tests are written (anchor A, tile-aware A, anchor test, tile-model fit, closed loop, analysis); nothing has run
-on the cluster yet. For Step 1, the answers were drafted by Claude at the students' request, and the
+weighting is decided (1a, 2026-12-22) and the curve is fitted; the validation loop is done (36 runs) and the scene-curve A passes the rule. Step 7 (tiled): done
+(2026-12-22). The anchor test chose 16 px, the tile model is fitted, and the tiled closed loop (72 runs) ran: none of
+the three tiled A's passes the rule (all fail at 30-56 px), all three are reported, and the tile-aware A is tiled B's
+base (students). **Phase 3 is finished.** For Step 1, the answers were drafted by Claude at the students' request, and the
 students confirmed all four choices (see "Decisions" at the end).**
 
 ## Step 1: thinking through the inversion
@@ -416,7 +417,7 @@ calibration scenes x 6 lens settings, tiled, against tiled no correction (4.48 p
 - **Success rule, the same as untiled, fixed before any result:** against tiled no correction, a smaller typical error
   at 13-30 and 30-56 px, a bias closer to zero, and no more than 0.3 px worse at 2-13 px. Every A is reported
   whether it passes or not.
-- **Tiled B's base:** decided after this step.
+- **Tiled B's base:** decided after this step. **Decided 2026-12-22 (students): the tile-aware A** (see Results).
 
 **Size of the anchor window, a rule fixed before the anchor test** (`scripts/anchor_test.py`): D = 12 everywhere on
 the brick card (card_01), windows of 16, 32, 64 and 128 px at the tile centres, and a reference without windows,
@@ -445,8 +446,101 @@ lowest D blended as BokehNet blends tiles, anchor windows), the three correction
 (under about 75 px) does not move. So the model says nothing about anchors; whether a window really lifts the tile
 rule is what the anchor test measures.
 
-**Still to run:** the anchor test (picks the window size), the model fit on the cluster (needs the depth of all four
-scenes), and the tiled closed loop (72 runs). Commands: [todo.md](../todo.md).
+### Results (2026-12-22)
+
+**Anchor test** (`runs/phase3/anchor_test`, figure `reports/figures/phase3_anchor_test.png`). D = 12 everywhere on
+brick:
+
+| | No windows | Windows of 16 px |
+| --- | --- | --- |
+| patches blurred (r > 3.5 px) | 89% | 100% |
+| median r | 15.1 px | 22.8 px |
+| ratio to the tiled card curve (21.8 px) | 0.69 | 1.05 |
+
+16 px, the smallest size on the list, passes the rule, so the anchor A uses 16 px and the larger sizes were not run.
+Without windows one tile stays at about 2 px (the bimodal D = 12 of Step 5). The nine windows cover 0.15% of the image.
+
+**Tile model** (`runs/phase3/response/tile_model.json`, figure `reports/figures/phase3_tile_model.png`): 3,022 readings
+(2,724 closed loop, 229 probe, 69 gap); 693 / 755 / 1,574 per band. Held-out mean error on the 4 scenes (each predicted
+from the other three): no correction 4.48 px, D alone 3.35 px, tile model **1.89 px** (the analysis had estimated
+2.1). Gaps: the "nothing sharp" band has no readings at D 12-15 and 22-30; the middle band has data only up to D = 20
+and is flat at 38 px above D = 25.
+
+**Tiled closed loop**, 4 scenes x 6 lens settings, seed 0, anchor windows 16 px. Typical error in px (bias), planes
+every method measured (figure `reports/figures/phase3_tiled_closed_loop.png`):
+
+| Wanted blur | Planes | No correction | Card-curve A | Anchor A | Tile-aware A |
+| --- | --- | --- | --- | --- | --- |
+| 2-13 px | 41 | 2.56 (-2.58) | 2.54 (-2.05) | **1.58** (+1.49) | 2.45 (+1.77) |
+| 13-30 px | 28 | 6.58 (-7.04) | 5.79 (-4.43) | 3.19 (+3.19) | **2.85** (+0.36) |
+| 30-56 px | 12 | **4.33** (-2.60) | 6.10 (+3.91) | 10.27 (+8.74) | 5.50 (+5.31) |
+| all (81 planes): median / mean | | 3.31 / 4.95 | 3.49 / 4.80 | **2.57** / 3.63 | 2.65 / **3.42** |
+
+- **Verdict on the rule: none of the three passes.** Each fails at 30-56 px (error larger, bias further from 0) and
+  meets the other two parts. All three are reported, as decided.
+- **The stuck planes are gone with anchors and with the tile model:** planes behind the focus that want 10-23 px and
+  came out at about 2 px without correction (and with the card-curve A) now follow the wanted blur.
+- **The 30-56 px band is 4 planes:** the plane nearest the camera in each scene, under the 3 lenses that blur it most,
+  all in front of the focus. Their tiles already hold sharper planes, so without correction they get almost the
+  wanted blur; every correction raises their D by 15-20% and they overshoot. The tile model has no data there (middle
+  band above D = 20).
+- **Anchor A blurs too much** (+1.5 to +8.7 px): once every tile holds something sharp, the card curve's extra D is
+  more than BokehNet needs. (Our reading, not tested.)
+- **Image cost of the anchors** (around the windows, against Blender's GT, 24 runs): PSNR 27.80 dB with anchors,
+  27.97 dB without; SSIM 0.846 and 0.799.
+
+**Decided 2026-12-22 (students):**
+- **All three tiled A's are shown** in the report and in the Phase 5 tables.
+- **Tiled B starts from the tile-aware A:** best at 13-30 px with almost no bias, the lowest mean error, much less
+  overshoot at 30-56 px than the anchors, and no change to the image. Not done yet: the tiled forward model is still
+  built on the card curve, and its code changes later, in Phase 4.
+- A mix of the three (anchors for small blurs, tile-aware for the middle, none for large) was discussed and not taken.
+
+## Step 5: tiled, the tile rule and the gap runs
+
+Done 2026-12-20/22; written up in [tiled_correction_analysis.md](../experiments/tiled_correction_analysis.md). With tiles,
+a region gets about 105% of the wanted blur if its 512 px tile also holds something nearly sharp, and about 22% if not.
+One curve could at best bring the mean error from 4.5 to about 3.4 px. Constant maps (the gap runs): from D = 15 up a
+tile with nothing sharp blurs reliably (80-95% of 2D); at D = 12 the same image holds sharp and blurred parts.
+
+## Checkpoint 3 report (final, 2026-12-22)
+
+```txt
+RESULTS
+- inversion choices: flat steps merged at their middle D; above g(100) D = 100, below g(0) = 2.2 px D = 0;
+  curve c (blurred cells only); isotonic. Untiled: the card-curve A (response_texture_untiled_c.json) and the
+  scene-curve A (response_texture_untiled_train_c.json, refit on the train scenes, every patch equal).
+  Tiled: card-curve A (response_texture_c.json), anchor A (16 px windows), tile-aware A (tile_model.json).
+- closed loop on calib, texture, all 102 planes (median |r - r*| px, mean, bias), seed 0:
+    tiled:   none 2.61 / 4.48 / -3.24
+             card-curve A 2.81 / 4.36 / -1.43
+             anchor A 2.41 / 3.37 / +2.96
+             tile-aware A 2.42 / 3.20 / +1.81
+             none of the three passes the rule (all fail at 30-56 px; table in Step 7)
+    untiled: none 0.99 / 1.49 / +0.73;  card-curve A 0.99 / 1.22 / -0.16
+- refitted (scene-curve) A on the 18 validation scenes, untiled, typical error (bias) per band:
+    2-13 px 0.69 (-0.13), 13-30 px 1.69 (+0.44), 30-56 px 3.75 (+0.50); card-curve A 0.79 / 2.24 / 7.39;
+    none 1.24 / 3.62 / 10.90. Passes its rule.
+- point board: A changes nothing useful (untiled: 11 of 38 lights measurable without correction, 9 with A,
+  still 12-18 px off). No map makes a disc.
+- front vs behind focus, wanted blur 13-30 px (mean |error|, bias):
+    tiled none: behind 11.6 (-11.6), front 4.3 (-3.6): planes behind sit in tiles with nothing sharp.
+    tiled card-curve A: behind 9.3, front 4.3. Anchor A: behind 2.2, front 4.9 (+4.9).
+    Tile-aware A: behind 3.7 (-1.3), front 2.6 (+1.6).
+    untiled: no clear difference at similar blur sizes.
+- fraction of pixels with unreachable r* (above saturation): 0%. The largest wanted blur is 56 px; the
+  curves reach 165 px (tiled) and 209 px (untiled).
+FIGURES   reports/figures/phase3_once.png, phase3_once/, phase3_closed_loop.png, phase3_val_loop.png,
+          phase3_refit_curve.png, phase3_anchor_test.png, phase3_tile_model.png, phase3_tiled_closed_loop.png,
+          tiled_rule.png, tiled_gap.png
+SURPRISES / OPEN QUESTIONS
+- Tiling, not the curve, was the main tiled error; the tile rule explains it.
+- Untiled blurs varied scenes 17-27% more than flat cards; a curve fitted on them fixes most of it.
+- A 16 px sharp spot per tile is enough to lift the tile rule on a flat card.
+- Every tiled correction overshoots the near planes at 30-56 px, whose tiles already hold something sharp:
+  a tiled correction should change the map only where the rule predicts a failure. Not tried.
+- Decided: all three tiled A's go to Phase 5; tiled B starts from the tile-aware A.
+```
 
 ## Decisions we made
 
