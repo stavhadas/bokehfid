@@ -17,7 +17,7 @@ is still open.**
 | 4. Network and loss | code done and tested on synthetic data |
 | 5. Overfit test | **passed (2026-12-22)** after two failures: the network learned dots, then too slowly. Fixed by starting B equal to A, and 1000 epochs at lr 0.003 (see Results) |
 | 6. Train, choose λ | done (22 December): λ = 0, confirmed by the students; B beats A on validation in both ranges, by about 18%. What B adds (structure or noise) is left open until after Phase 5 |
-| 7. Closed-loop validation | pending |
+| 7. Closed-loop validation | code written and tested (22 December), run design and rule fixed below; the GPU run is pending |
 
 ## Step 1: the learning setup
 
@@ -211,6 +211,31 @@ Run, as GPU jobs:
 scenes, with the same validation scenes. If the validation error still falls clearly from 50% to 100%,
 more scenes should help, and we go to 240. If it is flat, they won't.
 
+## Step 7: closed loop on the validation scenes (untiled): design and rule, fixed 2026-12-22 before any result
+
+**What runs.** The 36 validation runs of Phase 3 Step 6 (18 validation scenes x collected cameras 0 and 1). "None" and
+both A curves already exist for exactly these runs (`data/collect_wide` and `runs/phase3/val_loop`); only B is rendered
+(`jobs/phase4_closed_loop.sh`, about 36 x 72 s, 45 minutes of GPU). The same camera, seed and wanted map (r\* = 2 |D|),
+so the methods are compared patch by patch. The physical lenses of the Notion prompt (f/1.8, f/2.8, with the emissive
+spheres) are left to Phase 5, where the test scenes use them. The script is `scripts/closed_loop_val.py` with
+`--methods B` (the name in the prompt was already Phase 3's); `correct_B` is in `src/bokehfid/correction.py`;
+`scripts/analyze_b_loop.py` scores it.
+
+**The rule (students' decision, mirrors Phase 3).** B succeeds against the refitted A if, on the patches valid in all
+outputs: its typical error is smaller at 13-30 px and at 30-56 px; its |bias| in those two bands is no worse than A's by
+more than 0.3 px; and its typical error at 2-13 px is no more than 0.3 px worse. A's numbers to beat (Phase 3, 36 runs)
+are 0.69 / 1.69 / 3.75 px at 2-13 / 13-30 / 30-56, with biases -0.13 / +0.44 / +0.50. Above 56 px is shown, not judged.
+Also reported, not part of the rule: in how many runs B beats A per band. We have one seed per run and seed noise is
+0.4-3 px, so differences under about 0.3 px are not reliable.
+
+**What the loop cannot see.** With λ = 0 the loss only constrains the middles of valid patches, and the loop scores only
+valid patches. Outside them B's map is unconstrained. A look at one validation run before any job (train_0023_0, the
+real checkpoint, the wanted map at 256 px enlarged to 1024) showed that B's map is a smoothed version of A's: it sees r\*
+only on the 31 x 31 patch grid, so depth edges (the wheelchair, hydrant, lantern) are smeared. Inside the valid patches
+B - A is small (mean |B - A| 0.77 on that run, 0.09 on train_0003_0); elsewhere B moves D by more than 1 on 43% of the
+map there (20% on train_0003_0). `analyze_b_loop.py` prints this number for all runs, and the output images show the rest.
+If it hurts the image near objects, that is a reason to look at λ > 0 and at the Phase 5 test, where every patch counts.
+
 ## Decisions we made
 
 - 2026-12-20: **validation scenes have their own textures, models and HDRIs.** We pick λ and the best
@@ -260,7 +285,7 @@ more scenes should help, and we go to 240. If it is flat, they won't.
 | Where the error comes from (validation, mean square error of D) | A: 39% is a constant offset per run (one whole run too blurred or too sharp), 61% varies inside the runs. B: 37% and 63%. B removes about the same share of both parts (offset 2.22 → 1.26, inside 3.48 → 2.15). Where A's error in a run is large, B moves D the opposite way (A +5.39 → B −1.90; A +4.93 → B −3.63; A +4.23 → B −1.05), so B partly learns "this scene blurs too much". B is closer to the truth than A at 65% of the pixels |
 | Training against validation | no overfitting: at epoch 100 the training loss (0.741) equals the validation loss (0.745), and validation is flat after epoch 60–80. The leftover is noise that nothing can remove, or structure this network doesn't capture; the numbers can't tell which |
 | Structure or noise? (the students' reading of the figure below) | **left open on purpose (students' decision, 22 December): decided after Phase 5**, when the final test shows whether B's gain holds on scenes it never saw |
-| Closed loop on validation, median error in px: none / A / B | pending |
+| Closed loop on validation, median error in px: none / A / B | pending (the run is next; commands in todo.md) |
 
 ## Figures
 

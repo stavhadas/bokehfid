@@ -1,4 +1,4 @@
-"""Phase 3 Step 6: closed loop on the validation scenes, untiled: today's A vs the refitted A.
+"""Closed loop on the validation scenes, untiled: Phase 3 Step 6 (card A vs refitted A) and Phase 4 Step 7 (B).
 
 Needs a GPU and an EXR-capable OpenCV. Run from the repo root, normally through
 jobs/phase3_refit.sh:
@@ -13,6 +13,12 @@ and BokehNet runs untiled with
     A_train  correct_A(r*, response_texture_untiled_train_c.json)  refitted on the train scenes
 The uncorrected run ("none") is the collected one. --check-none renders it again for the chosen
 scenes, to show that it gives the same output.
+
+Phase 4 Step 7 adds a method B: the network of --b-checkpoint (correct_B), on the same runs, seed and
+wanted map, so it is scored against A_train on the same patches:
+    python scripts/closed_loop_val.py --methods B --out runs/phase4/val_loop --count 1
+(normally through jobs/phase4_closed_loop.sh). Its checkpoint must rest on the A_train curve. Its .npz
+also holds D_A_256, A_train's map for the same r*, to see how far B moved the map.
 
 Writes runs/phase3/val_loop/<run>_<method>.{png,npz,json}, the JSON last (it marks the run done).
 The .npz holds the readings and the *wanted* map (D_mean_grid, D_std_grid, D_signed_256: same for
@@ -33,7 +39,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "src"))
 
 from bokehfid import correction_data as cd  # noqa: E402
-from bokehfid.correction import correct_A, correct_none  # noqa: E402
+from bokehfid.correction import correct_A, correct_B, correct_none  # noqa: E402
 from bokehfid.io import save_png, save_run_meta  # noqa: E402
 from bokehfid.maps import load_scene  # noqa: E402
 from bokehfid.response import ResponseCurve  # noqa: E402
@@ -68,33 +74,59 @@ def val_runs(collected: Path) -> list[dict]:
     return runs
 
 
-def make_plan(runs: list[dict], count: int | None, check_none: bool) -> list[dict]:
+B_CHECKPOINT = REPO_ROOT / "runs/phase4/train/tv0_s0/best.pt"
+
+
+def load_b(path: Path, curve: ResponseCurve):
+    """(network, saved dict) of Correction B. It must rest on the same curve as A_train."""
+    from bokehfid.correction_net import load_checkpoint
+
+    model, saved = load_checkpoint(path)
+    if saved["curve"] != vars(curve):
+        raise ValueError(f"{path} was trained on another curve than A_train ({CURVES['A_train']}); "
+                         "B and A would not rest on the same g")
+    return model, saved
+
+
+def make_plan(runs: list[dict], count: int | None, check_none: bool,
+              methods: list[str] | None = None) -> list[dict]:
     scenes = list(dict.fromkeys(run["scene"] for run in runs))[:count]
-    methods = (["none"] if check_none else []) + list(CURVES)
+    methods = (["none"] if check_none else []) + (methods or list(CURVES))
     return [{"run_id": f"{run['run_id']}_{method}", "source": run["run_id"], "method": method,
              "scene": run["scene"], "camera": run["camera"], "seed": run["seed"]}
             for run in runs if run["scene"] in scenes for method in methods]
 
 
-def one_run(scene: dict, run: dict, source: dict, curves: dict, render):
-    """(output, arrays, meta) of one corrected run."""
+def one_run(scene: dict, run: dict, source: dict, curves: dict, render, b=None):
+    """(output, arrays, meta) of one corrected run. ``b`` is (network, saved dict) for method B."""
     camera, signed = cd.camera_maps(scene["depth_planar"], run["scene"], run["camera"])
     if not np.isclose(camera["K"], source["K"], rtol=1e-6):
         raise ValueError(f"{run['source']}: camera K {camera['K']} differs from the collected "
                          f"{source['K']}; the map would not be the same")
     wanted = np.abs(signed)
     r_star = 2 * wanted
-    D = correct_none(r_star) if run["method"] == "none" else correct_A(r_star, curves[run["method"]])
+    method = run["method"]
+    if method == "B":
+        model, saved = b
+        D = correct_B(model, r_star, scene["aif"], curves["A_train"], saved["r_max"])
+    elif method == "none":
+        D = correct_none(r_star)
+    else:
+        D = correct_A(r_star, curves[method])
     out, info = render(scene["aif"], D, run["seed"])
     readings, settings = cd.measure_grid(scene["aif_lin"], out)
     arrays = {"aif_256": cd.area_average(scene["aif"]).transpose(2, 0, 1),
               "D_256": cd.area_average(D), "D_signed_256": cd.area_average(signed), **readings,
               "D_mean_grid": cd.to_grid(wanted), "D_std_grid": cd.grid_std(wanted),
               "D_asked_grid": cd.to_grid(D)}
+    curve_name = "A_train" if method == "B" else method
     meta = {**run, "split": "val", **camera, "tiled": False, "image_px": scene["aif"].shape[0],
             **settings, "bokehnet": info,
-            "curve": None if run["method"] == "none" else str(CURVES[run["method"]].relative_to(REPO_ROOT)),
-            "curve_meta": None if run["method"] == "none" else curves[run["method"]].meta}
+            "curve": None if method == "none" else str(CURVES[curve_name].relative_to(REPO_ROOT)),
+            "curve_meta": None if method == "none" else curves[curve_name].meta}
+    if method == "B":
+        arrays["D_A_256"] = cd.area_average(correct_A(r_star, curves["A_train"]))
+        meta["B"] = {key: saved[key] for key in ("epoch", "lam_tv", "r_max")}
     return out, arrays, meta
 
 
@@ -123,6 +155,10 @@ def main(argv=None):
     parser.add_argument("--check-none", action="store_true",
                         help="also render the uncorrected run again, to compare with the collected")
     parser.add_argument("--steps", type=int, default=28)
+    parser.add_argument("--methods", nargs="+", choices=[*CURVES, "B"],
+                        help="what to run (default: the A curves; B is Phase 4 Step 7)")
+    parser.add_argument("--b-checkpoint", type=Path, default=B_CHECKPOINT,
+                        help="Correction B, from scripts/train_correction.py")
     parser.add_argument("--scene-root", type=Path, default=REPO_ROOT / "data/scenes/train")
     parser.add_argument("--collected", type=Path, default=REPO_ROOT / "data/collect_wide")
     parser.add_argument("--out", type=Path, default=REPO_ROOT / "runs/phase3/val_loop")
@@ -131,7 +167,7 @@ def main(argv=None):
     sources = {run["run_id"]: run for run in val_runs(args.collected)}
     if not sources:
         sys.exit(f"no validation runs in {args.collected}")
-    plan = make_plan(list(sources.values()), args.count, args.check_none)
+    plan = make_plan(list(sources.values()), args.count, args.check_none, args.methods)
 
     def done(run):
         return (args.out / f"{run['run_id']}.json").is_file()
@@ -147,6 +183,8 @@ def main(argv=None):
     if not todo:
         return
     curves = {name: load_curve(path) for name, path in CURVES.items()}  # before the model load
+    b = load_b(args.b_checkpoint, curves["A_train"]) if any(r["method"] == "B" for r in todo) \
+        else None
     render = make_renderer(args.steps)
 
     failed, seconds, scene, start = [], [], None, time.perf_counter()
@@ -155,8 +193,10 @@ def main(argv=None):
         try:
             if scene is None or scene["dir"].name != run["scene"]:
                 scene = load_scene(args.scene_root / run["scene"])
-            out, arrays, meta = one_run(scene, run, sources[run["source"]], curves, render)
+            out, arrays, meta = one_run(scene, run, sources[run["source"]], curves, render, b)
             meta["steps"] = args.steps
+            if b:
+                meta["b_checkpoint"] = str(args.b_checkpoint)
             save(args.out, run["run_id"], out, arrays, meta)
         except Exception:  # one bad run should not stop the others
             traceback.print_exc()
@@ -171,6 +211,10 @@ def main(argv=None):
               f"{seconds[-1]:.0f} s; about {left:.0f} min left", flush=True)
         if run["method"] == "none":
             print("   " + compare_with_collected(args.out, args.collected, run), flush=True)
+        if run["method"] == "B":
+            moved = np.abs(arrays["D_256"] - arrays["D_A_256"])
+            print(f"   B moved D away from A by {moved.mean():.2f} on average, by more than 1 "
+                  f"on {(moved > 1).mean():.0%} of the map", flush=True)
     print(f"\n{len(todo) - len(failed)} of {len(todo)} runs done in "
           f"{(time.perf_counter() - start) / 60:.0f} min"
           + (f"; FAILED: {', '.join(failed)}" if failed else ""))

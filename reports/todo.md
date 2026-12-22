@@ -109,6 +109,26 @@ runai-bgu submit python -n <job-name> -c 8 -m 64Gi -g 1 --conda bokehfid --backo
 - [x] Compare B with the scene-curve A on the validation scenes (offline): B wins, weighted error 0.728 against 0.855, in both
       ranges of D. Figures: `phase4_train_curves.png`, `phase4_val_samples.png`.
 - [x] λ = 0 confirmed (22 December).
+- [ ] **Step 7, untiled: closed loop with B on the 36 validation runs** (about 45 min of GPU). The rule was fixed beforehand in
+      [phase4.md](checkpoints/phase4.md) (B beats the refitted A at 13-30 and 30-56 px, no more than 0.3 px worse at 2-13).
+      **One scene first (2 runs), and look at the output images:**
+
+  ```bash
+  runai-bgu submit python -n b-loop-one -c 8 -m 64Gi -g 1 --conda bokehfid --backoff-limit 0 -- "cd ~/bokehfid && git pull && source jobs/env.sh && export OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 && bash jobs/phase4_closed_loop.sh --count 1"
+  ```
+
+  Then the other 34:
+
+  ```bash
+  runai-bgu submit python -n b-loop -c 8 -m 64Gi -g 1 --conda bokehfid --backoff-limit 0 -- "cd ~/bokehfid && git pull && source jobs/env.sh && export OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 && bash jobs/phase4_closed_loop.sh"
+  ```
+
+  Copy back and score (the A runs of Phase 3 must be in `runs/phase3/val_loop` on the laptop):
+
+  ```bash
+  scp -r stavhad@bhn20:bokehfid/runs/phase4/val_loop runs/phase4/
+  python scripts/analyze_b_loop.py
+  ```
 - [ ] **You, after Phase 5:** write in `phase4.md` (Step 6) whether what B adds is structured or noise. Left open on purpose until
       the final test shows whether B's gain holds.
 
@@ -205,7 +225,7 @@ The tiled B:
 - [x] Check "untiled is correct" on the finished collect-a and collect-b runs, once they are copied.
 - [x] Update the Notion tutorial (Checkpoint 3, 22 December): ✅ on finished steps, Phases 3–6 for both modes.
 - [x] Update the paper for both modes.
-- [ ] Write `correct_B` (Phase 4, Step 7), once the overfit test passes.
+- [x] Write `correct_B` and the Step 7 closed loop (22 December; `scripts/closed_loop_val.py --methods B`, `scripts/analyze_b_loop.py`).
 
 ## Done
 

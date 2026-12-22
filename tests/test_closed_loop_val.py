@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 import numpy as np
+import pytest
 from bokehfid import correction_data as cd
 from bokehfid import maps
 from bokehfid.io import linear_to_srgb, save_png, srgb_to_linear
@@ -91,3 +92,39 @@ def test_collect_loop_and_score(tmp_path, monkeypatch, capsys):
     out = capsys.readouterr().out
     assert "2 with all methods" in out and "success rule" in out
     assert (tmp_path / "fig.png").is_file()
+
+    # Phase 4 Step 7: method B, from a tiny network that rests on the A_train curve. A new network
+    # is A (delta = 0), so on this smooth scene B must score like A_train.
+    pytest.importorskip("torch")
+    from bokehfid.correction_net import CorrectionNet, save_checkpoint
+
+    train_curve = loop.load_curve(tmp_path / "train.json")
+    save_checkpoint(tmp_path / "b.pt", CorrectionNet(train_curve, base=4, depth=2), train_curve,
+                    base=4, depth=2, epoch=3, lam_tv=0.0, r_max=300.0)
+    b_args = ["--scene-root", str(tmp_path / "scenes"), "--collected", str(tmp_path / "collect"),
+              "--out", str(tmp_path / "loop_b"), "--methods", "B", "--b-checkpoint",
+              str(tmp_path / "b.pt")]
+    loop.main(b_args)
+    assert len(calls) == 10  # two more runs, nothing else
+    loop.main(b_args)  # resumable
+    assert len(calls) == 10
+    b = cd.load_sample(tmp_path / "loop_b", "train_0003_0_B")
+    assert b["meta"]["B"] == {"epoch": 3, "lam_tv": 0.0, "r_max": 300.0}
+    np.testing.assert_allclose(b["D_mean_grid"], collected["D_mean_grid"], atol=1e-4)
+    # B sees r* only on the patch grid, so a hard depth step is smoothed over a patch width and the
+    # maps differ there; away from the step a new network is A.
+    assert b["D_A_256"].shape == (256, 256)
+    assert np.median(np.abs(b["D_256"] - b["D_A_256"])) < 0.05
+
+    other = CorrectionNet(loop.load_curve(tmp_path / "card.json"), base=4, depth=2)
+    save_checkpoint(tmp_path / "other.pt", other, loop.load_curve(tmp_path / "card.json"),
+                    base=4, depth=2, epoch=1, lam_tv=0.0, r_max=300.0)
+    with pytest.raises(ValueError, match="another curve than A_train"):
+        loop.load_b(tmp_path / "other.pt", train_curve)
+
+    analyze_b = script("analyze_b_loop")
+    analyze_b.main(["--collected", str(tmp_path / "collect"), "--loop-a", str(tmp_path / "loop"),
+                    "--loop-b", str(tmp_path / "loop_b"), "--figure", str(tmp_path / "fig_b.png")])
+    out = capsys.readouterr().out
+    assert "2 with all methods" in out and "success rule for B" in out
+    assert "how far B moved the map" in out and (tmp_path / "fig_b.png").is_file()

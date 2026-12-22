@@ -25,6 +25,18 @@ Background: [paper.md](paper.md). Next jobs and their commands: [todo.md](todo.m
 
 ## Tuesday, 22 December
 
+### Step 7 (untiled) is ready to run (Phase 4)
+
+- **Design, fixed before any result:** the 36 validation runs of Phase 3, with none and A reused and only B rendered (about
+  45 min of GPU). B passes if, against the refitted A, its typical error is smaller at 13-30 and 30-56 px, its |bias| is no
+  worse by more than 0.3 px, and it is no more than 0.3 px worse at 2-13 px. The physical lenses wait for Phase 5.
+- **Code:** `correct_B` in `correction.py`; method B in `scripts/closed_loop_val.py` (the name in the Notion prompt was
+  already Phase 3's); `jobs/phase4_closed_loop.sh`; `scripts/analyze_b_loop.py`. 688 tests pass (one tiled-analysis test needs
+  `skimage`, missing in the laptop env).
+- **A look before any job:** B's map is a smoothed version of A's, because it sees the wanted blur only on the 31 x 31 patch
+  grid. Inside the valid patches it differs little from A, but elsewhere it moves D by more than 1 on 20 to 43% of the map in
+  the two runs we looked at. The loop scores only valid patches, so it cannot judge this; the script prints the number.
+
 ### Result: untiled B is trained and beats A offline (Phase 4 Step 6)
 
 - **λ = 0**, by the rule fixed beforehand (lowest weighted error on the validation scenes). The three λ differ by about

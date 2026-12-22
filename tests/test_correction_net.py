@@ -9,7 +9,7 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from bokehfid.correction import correct_A  # noqa: E402
+from bokehfid.correction import correct_A, correct_B  # noqa: E402
 from bokehfid.correction_data import CorrectionDataset, grid_to_map  # noqa: E402
 from bokehfid.correction_net import (  # noqa: E402
     CorrectionNet, UNetSmall, correction_loss, count_parameters, load_checkpoint, save_checkpoint,
@@ -84,6 +84,34 @@ def test_output_stays_in_range_but_still_learns_there():
     correction_loss(D_hat, torch.full_like(D_hat, 4.0), mask, 0.0)[0].backward()
     assert model.unet.out.bias.grad.item() < 0  # a step of the optimizer raises delta
     assert (model(torch.full((2, 1, 64, 64), 1000.0), aif) <= 100).all()
+
+
+def smooth_r_star(size=512):
+    """A wanted-blur ramp from 5 to 45 px, and a random image of the same size."""
+    ramp = np.linspace(5, 45, size, dtype=np.float32)
+    rng = np.random.default_rng(0)
+    return np.tile(ramp, (size, 1)), rng.random((size, size, 3), dtype=np.float32)
+
+
+def test_correct_B_is_a_valid_map_and_starts_out_equal_to_A():
+    r_star, aif = smooth_r_star()
+    model = CorrectionNet(CURVE, base=4, depth=2).eval()  # a new network is Correction A
+    D = correct_B(model, r_star, aif, CURVE, r_max=300.0)
+    assert D.dtype == np.float32 and D.shape == r_star.shape
+    assert D.min() >= 0 and D.max() <= 100
+    # B sees r* only on the 64 px patch grid, so it is A of the smoothed map: close on a ramp.
+    assert np.abs(D - correct_A(r_star, CURVE)).mean() < 0.3
+
+
+def test_correct_B_uses_A_above_the_largest_blur_it_was_trained_on():
+    r_star, aif = smooth_r_star()
+    model = CorrectionNet(CURVE, base=4, depth=2).eval()
+    torch.nn.init.constant_(model.unet.out.bias, 7.0)  # make B clearly different from A
+    D = correct_B(model, r_star, aif, CURVE, r_max=20.0)
+    above = r_star > 20.0
+    assert above.any() and (~above).any()
+    assert np.array_equal(D[above], correct_A(r_star, CURVE)[above])
+    assert np.abs(D[~above] - correct_A(r_star, CURVE)[~above]).mean() > 3  # B is in effect
 
 
 def test_loss():

@@ -24,6 +24,34 @@ def correct_A(r_star, curve: ResponseCurve) -> np.ndarray:
     return invert_response(curve, r_star).astype(np.float32)
 
 
+def correct_B(model, r_star, aif, curve: ResponseCurve, r_max: float) -> np.ndarray:
+    """Correction B (Phase 4): the map a trained network asks for, from r_star and the image.
+
+    ``model`` is a CorrectionNet in eval mode (``correction_net.load_checkpoint``), ``aif`` the
+    sRGB image in [0, 1], HxWx3, the same size as ``r_star`` (1024). Same steps as in training:
+    r_star is averaged onto the patch grid and enlarged to 256x256 (``to_grid_and_back``), the
+    image is shrunk to 256x256 by averaging, the network answers at 256x256, and its map is
+    enlarged to the full size. Where r_star is above ``r_max``, the largest blur B was trained on,
+    the network knows nothing, so those pixels get Correction A with ``curve``.
+
+    Runs on the CPU: 256x256 is small, and the GPU belongs to BokehNet.
+    """
+    import torch
+
+    from bokehfid import correction_data as cd
+
+    r_star = np.asarray(r_star, dtype=np.float32)
+    small_r = cd.to_grid_and_back(r_star)[None, None]
+    small_aif = cd.area_average(aif).transpose(2, 0, 1)[None]
+    with torch.no_grad():
+        small_D = model(torch.from_numpy(small_r), torch.from_numpy(small_aif))
+        # Area-averaging 4x4 blocks down and bilinear up (not aligned at the corners) match.
+        D = torch.nn.functional.interpolate(small_D, size=r_star.shape, mode="bilinear",
+                                            align_corners=False)[0, 0].numpy()
+    D = np.clip(D, 0.0, 100.0).astype(np.float32)
+    return np.where(r_star > r_max, correct_A(r_star, curve), D).astype(np.float32)
+
+
 # --- tiled mode (Phase 3 Step 7) -------------------------------------------------------------------
 # Tiled BokehNet blurs a region as asked only if its 512 px tile also holds something sharp (the
 # tile rule). Two answers, both built, both benchmarked in Phase 5:
