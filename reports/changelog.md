@@ -10,12 +10,12 @@
   | --- | --- | --- |
   | Response curve | done: too little blur (about 1.7 px per unit of D up to 30) | done: too much (about 2.2 px per unit) |
   | Correction A | tried on one scene: mean error 9.2 → 7.2 px | tried on 4 scenes: 1.49 → 1.22 px |
-  | Correction B | no data yet, not trained | 240 runs collected, memorising test passed, training next |
+  | Correction B | no data yet, not trained | trained; better than A offline (−18% error of D); closed loop next |
 
 - **The two modes fail differently.** Tiled: the blur is right only if the same tile also holds something sharp.
   Untiled: about 1 px off on the calibration scenes, but 17 to 27% too much blur on the 120 training scenes.
-- **B's memorising test passed (22 December), so untiled B can be trained.** Tiled B still waits for its data and for the
-  tiled A.
+- **Untiled B is trained and beats A offline** (weighted error 0.728 against 0.855); the closed loop decides. Tiled B still
+  waits for its data and for the tiled A.
 - **Corrections and the final test cover blur up to 56 px (D up to about 33).** Larger D moved to a new optional
   Phase 6.
 - **Not known yet:** how to get less than 20 px of blur in a tile with nothing sharp. Next idea: add a small sharp spot
@@ -24,6 +24,18 @@
 Background: [paper.md](paper.md). Next jobs and their commands: [todo.md](todo.md).
 
 ## Tuesday, 22 December
+
+### Result: untiled B is trained and beats A offline (Phase 4 Step 6)
+
+- **λ = 0**, by the rule fixed beforehand (lowest weighted error on the validation scenes). The three λ differ by about
+  2% (0.728, 0.744, 0.741, one seed each), so the TV term makes no real difference.
+- **Validation error of D (36 runs), A / B:** weighted 0.855 / 0.728; plain 1.47 / 1.20 (D 0–8: 0.83 / 0.73; D 8–33:
+  2.12 / 1.69). B is better in both ranges, by about 18%. The mean square error falls from 5.70 to 3.41.
+- **Training equals validation** (0.741 and 0.745 at epoch 100), so there is no overfitting; the error stops falling after epoch 60–80.
+- **B partly learns the scene-to-scene excess of blur:** where A is far off for a whole run, B moves D the other way.
+  Whether what it adds is structure or noise is left open until after Phase 5 (students' decision); λ = 0 is confirmed.
+- This is offline. The closed loop on the validation scenes decides (Step 7): B has to beat the refit A's 0.69 / 1.69 / 3.75 px.
+- Figures: `phase4_train_curves.png`, `phase4_val_samples.png`.
 
 ### Result: B's memorising test passes (Phase 4 Step 5)
 

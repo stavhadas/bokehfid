@@ -16,7 +16,7 @@ is still open.**
 | 3. Collect data | done: collect-a and collect-b (cameras 0 and 1, D up to 33) finished on 20 December and were remeasured with trial blurs up to 340 px. collect-c (camera 2, D 33–100) was sent on 22 December, but now belongs to Phase 6 (decision of 22 December) |
 | 4. Network and loss | code done and tested on synthetic data |
 | 5. Overfit test | **passed (2026-12-22)** after two failures: the network learned dots, then too slowly. Fixed by starting B equal to A, and 1000 epochs at lr 0.003 (see Results) |
-| 6. Train, choose λ | pending; also needs the untiled curve from Phase 3 |
+| 6. Train, choose λ | done (22 December): λ = 0, confirmed by the students; B beats A on validation in both ranges, by about 18%. What B adds (structure or noise) is left open until after Phase 5 |
 | 7. Closed-loop validation | pending |
 
 ## Step 1: the learning setup
@@ -246,8 +246,8 @@ more scenes should help, and we go to 240. If it is flat, they won't.
 
 | | |
 | --- | --- |
-| Training scenes (planned: 102 train, 18 validation) | pending |
-| Valid patches, train / validation | pending |
+| Training scenes (planned: 102 train, 18 validation) | 102 train, 18 validation: 204 + 36 runs (cameras 0 and 1) |
+| Valid patches, train / validation | 76,163 / 10,867 |
 | Time per BokehNet run, with measuring | pending (estimate: about 72 s) |
 | What r − g(D) looks like | pending |
 | Overfit test (4 runs, λ = 0, 300 epochs) | not passed. Error of D at the patch centres: 8.76 → 0.19 (λ = 0) and 0.14 (λ = 0.1). In the rest of the valid area: 8.91 and 8.66, against 8.76 for A |
@@ -255,8 +255,11 @@ more scenes should help, and we go to 240. If it is flat, they won't.
 | Cause, and the fix (22 December) | The residual started small and noisy: `scale` 0.1 and a randomly initialised last layer, so B learned far too slowly. Now the last layer starts at zero and `scale` at 1, so **B equals A at the start**. Then 300 epochs at lr 0.001 on the 4 runs (refit curve, A's error 1.93) reached 1.03 (laptop and GPU), still falling, and the learning rate decays to 0 at epoch 300 |
 | Overfit test, passed (22 December; GPU, 1000 epochs, same 4 runs, plain error of D over the middle of the patches, A = 1.93) | lr 0.001, λ = 0: 0.125 overall, but **1.03 for D = 0–8** (fails the rule). **lr 0.003, λ = 0: 0.055 (0–8: 0.058, 8–33: 0.055). lr 0.003, λ = 0.1: 0.055 (0–8: 0.066, 8–33: 0.054)**. 98.4% of the pixels within 0.5. The maps show whole patches corrected, with thin contour lines of error (at most 2.8) only at patch borders. λ = 0.1 gives a slightly smoother map (TV 0.249 against 0.275) |
 | Learning rate for the real trainings | 0.001, the default (students' decision, 22 December). The overfit test needed 0.003 only to memorise 4 images in 1000 steps; real training has about 2600 steps |
-| λ chosen | pending |
-| Validation error of D, A / B | pending |
+| λ chosen | **0**, by the rule fixed beforehand (lowest weighted error of D on the validation scenes only), **confirmed by the students on 22 December**. The margin is small: weighted error 0.728 for λ = 0, 0.744 for 0.01, 0.741 for 0.1, one seed each, so the TV term makes no real difference |
+| Validation error of D, A / B (λ = 0, saved epoch 68 of 100, lr 0.001; 36 runs, 695,488 pixels) | weighted (the loss): A 0.855, B **0.728**. Plain, in Genfocus units: all 1.47 / **1.20**; D = 0–8: 0.83 / **0.73**; D = 8–33: 2.12 / **1.69**. B is better than A in both ranges (−18% overall, −12% at 0–8, −20% at 8–33). Mean square error of D: A 5.70, B 3.41 (−40%) |
+| Where the error comes from (validation, mean square error of D) | A: 39% is a constant offset per run (one whole run too blurred or too sharp), 61% varies inside the runs. B: 37% and 63%. B removes about the same share of both parts (offset 2.22 → 1.26, inside 3.48 → 2.15). Where A's error in a run is large, B moves D the opposite way (A +5.39 → B −1.90; A +4.93 → B −3.63; A +4.23 → B −1.05), so B partly learns "this scene blurs too much". B is closer to the truth than A at 65% of the pixels |
+| Training against validation | no overfitting: at epoch 100 the training loss (0.741) equals the validation loss (0.745), and validation is flat after epoch 60–80. The leftover is noise that nothing can remove, or structure this network doesn't capture; the numbers can't tell which |
+| Structure or noise? (the students' reading of the figure below) | **left open on purpose (students' decision, 22 December): decided after Phase 5**, when the final test shows whether B's gain holds on scenes it never saw |
 | Closed loop on validation, median error in px: none / A / B | pending |
 
 ## Figures
@@ -266,7 +269,12 @@ more scenes should help, and we go to 240. If it is flat, they won't.
 - Overfit test, passed (maps): ![overfit maps](../figures/phase4_overfit_maps.png)
 - Overfit test, the first try, error at the patch centres only: ![overfit test](../figures/phase4_overfit.png)
 - The dots, λ = 0.1 (bottom row: a close-up): ![dots](../figures/phase4_overfit_dots.png)
-- Training curves and validation samples (pending)
+- Training curves, λ = 0: ![curves](../figures/phase4_train_curves.png)
+- Four validation samples, evenly spaced in the list and not picked by how they look (image | A | B | true D | what B added; the outline is the valid area): ![val samples](../figures/phase4_val_samples.png)
+  What the figure shows, in plain words (the students decide what it means): B's addition is a smooth map of large areas, not
+  speckle, with the sign changing between regions. In the first sample it is almost nothing; in the others it lowers D over
+  big areas (down by 2 or more, the colour limit). Where A's map has small dents inside a flat patch (third sample, roof),
+  B keeps part of them.
 
 ## What surprised us
 

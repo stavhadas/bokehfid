@@ -94,19 +94,23 @@ runai-bgu submit python -n <job-name> -c 8 -m 64Gi -g 1 --conda bokehfid --backo
 
   Figures: `reports/figures/phase4_overfit_passed.png` (curves), `reports/figures/phase4_overfit_maps.png` (maps).
   The real trainings keep the default lr of 1e-3 (decided by the students).
-- [ ] **Train, one job per λ. Only if the overfit test passed:**
+- [x] **Train, one job per λ** (done 22 December; λ = 0 is chosen by the rule, the margin is small):
 
   ```bash
   runai-bgu submit python -n train-b-tv0 -c 8 -m 64Gi -g 1 --conda bokehfid --backoff-limit 0 -- "cd ~/bokehfid && git pull && source jobs/env.sh && python scripts/train_correction.py --lam-tv 0"
   runai-bgu submit python -n train-b-tv001 -c 8 -m 64Gi -g 1 --conda bokehfid --backoff-limit 0 -- "cd ~/bokehfid && git pull && source jobs/env.sh && python scripts/train_correction.py --lam-tv 0.01"
   runai-bgu submit python -n train-b-tv01 -c 8 -m 64Gi -g 1 --conda bokehfid --backoff-limit 0 -- "cd ~/bokehfid && git pull && source jobs/env.sh && python scripts/train_correction.py --lam-tv 0.1"
   ```
-- [ ] Copy the training results, from the repo folder on the laptop:
+- [x] Copy the training results, from the repo folder on the laptop:
 
   ```bash
   scp -r stavhad@bhn20:bokehfid/runs/phase4/train runs/phase4/
   ```
-- [ ] Compare B with the scene-curve A on the validation scenes. B has to win.
+- [x] Compare B with the scene-curve A on the validation scenes (offline): B wins, weighted error 0.728 against 0.855, in both
+      ranges of D. Figures: `phase4_train_curves.png`, `phase4_val_samples.png`.
+- [x] λ = 0 confirmed (22 December).
+- [ ] **You, after Phase 5:** write in `phase4.md` (Step 6) whether what B adds is structured or noise. Left open on purpose until
+      the final test shows whether B's gain holds.
 
 ## 3. Tiled
 
