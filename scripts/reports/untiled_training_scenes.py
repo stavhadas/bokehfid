@@ -1,7 +1,7 @@
 """Is untiled BokehNet correct on the training scenes? (Phase 4 data, collect-a and collect-b.) No GPU.
 
 Run from the repo root: python scripts/reports/untiled_training_scenes.py
-Needs data/collect/ and runs/phase3/closed_loop.csv. Prints the tables and writes
+Reads data/collect_wide/ (or another folder given as the first argument) and runs/phase3/closed_loop.csv. Prints the tables and writes
 reports/figures/untiled_training_scenes.png. Only patches that pass the valid-patch rule count. A big
 wall gives hundreds of patches, so each run is first reduced to one number per band of wanted blur.
 The refitted curve is judged on scenes it was not fitted on (5 folds, split by scene).
@@ -20,25 +20,14 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
-from bokehfid import correction_data as cd  # noqa: E402
+from bokehfid.refit import training_patches  # noqa: E402
 
 BLUE, GREY, INK = "#2a78d6", "#8a8984", "#333333"
 BANDS = ((2, 13), (13, 30), (30, 56))
 EDGES = np.r_[np.arange(0, 10), np.arange(10, 36, 2)]  # D bins of the refitted curve
 MIN_PATCHES = 5
 OUT = ROOT / "reports/figures/untiled_training_scenes.png"
-
-
-def load_patches() -> pd.DataFrame:
-    frames = []
-    for path in sorted((ROOT / "data/collect").glob("*.json")):
-        sample = cd.load_sample(path.parent, path.stem)
-        assert not sample["meta"]["tiled"]
-        _, valid = cd.sample_masks(sample)
-        frames.append(pd.DataFrame({"scene": sample["meta"]["scene"], "run": path.stem,
-                                    "D": sample["D_mean_grid"][valid],
-                                    "r": sample["r_grid"][valid]}))
-    return pd.concat(frames, ignore_index=True)
+CACHE = ROOT / "runs/phase3/refit/patches"  # valid patches per run, made once
 
 
 def refit_prediction(df: pd.DataFrame) -> np.ndarray:
@@ -57,7 +46,10 @@ def per_run(df, column, how="median"):
 
 
 def main():
-    df = load_patches()
+    folder = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "data/collect_wide"
+    df = training_patches(folder, cache=CACHE)
+    df = df[df.camera < 2]  # cameras 0 and 1, as in the published numbers
+    print(f"data: {folder}")
     df["r_star"] = 2 * df.D
     curve = json.loads((ROOT / "reports/response/response_texture_untiled_c.json").read_text())
     df["none"] = df.r - df.r_star

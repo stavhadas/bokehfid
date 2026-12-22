@@ -4,14 +4,16 @@
 > plan. Its 240 runs are collected. The tiled plan waits for the gap runs:
 > [tiled_correction_analysis.md](../experiments/tiled_correction_analysis.md).
 
-**Status (2026-12-20): in progress. There are no BokehNet results yet, so everything marked "pending"
+> **Range, 2026-12-22:** B trains and is judged on D ≤ 33 only (cameras 0–1). Larger D is the optional Phase 6.
+
+**Status (2026-12-22): in progress. Steps 1–4 done, the overfit test (Step 5) fails, Steps 6–7 pending. There are no BokehNet results yet, so everything marked "pending"
 is still open.**
 
 | Step | Status |
 | --- | --- |
 | 1. Learning setup | done: drafted by Claude, confirmed by the students |
 | 2. Training scenes | code done, 6 trial scenes approved, all 120 rendered |
-| 3. Collect data | collect-a and collect-b (cameras 0 and 1, D up to 33) have finished (20 December); collect-c (camera 2, D 33–100) is on hold |
+| 3. Collect data | done: collect-a and collect-b (cameras 0 and 1, D up to 33) finished on 20 December and were remeasured with trial blurs up to 340 px. collect-c (camera 2, D 33–100) was sent on 22 December, but now belongs to Phase 6 (decision of 22 December) |
 | 4. Network and loss | code done and tested on synthetic data |
 | 5. Overfit test | **not passed**, twice: first the network learned dots; with the new loss it learns too slowly (see Results) |
 | 6. Train, choose λ | pending; also needs the untiled curve from Phase 3 |
@@ -89,7 +91,7 @@ The focus is always on a surface in the picture. The cameras differ in the large
 | Job | Cameras | Largest D | Runs |
 | --- | --- | --- | --- |
 | collect-a, collect-b (finished) | 0 and 1 | 10 to 33 | 240 |
-| collect-c (next) | 2 | 33 to 100 | 120 |
+| collect-c (sent 22 Dec; **for Phase 6 only**, kept in `data/collect_large`) | 2 | 33 to 100 | 120 |
 
 **A patch is valid** (counts in the loss) if all of these hold:
 
@@ -198,9 +200,8 @@ Run, as GPU jobs:
 - λ is chosen from 0, 0.01 and 0.1, by the weighted error of D̂ on the validation scenes only. The total loss
   contains λ, so it can't be compared between runs.
 - B is compared with A on the same valid patches, separately for each range of D. B helps in a range
-  only if its error there is below A's. If it does not beat A above 33, we say so and use A there.
-- If the error above 33 still falls clearly from 50% to 100% of the training scenes, we propose one
-  more large-D camera per scene.
+  only if its error there is below A's. The ranges are D = 0–8 and 8–33. Above 33 is Phase 6
+  (decision of 22 December).
 - The overfit test passes only if the error is close to 0 over the whole middle of the patches.
 - The test scenes stay locked until Phase 5.
 
@@ -218,7 +219,13 @@ more scenes should help, and we go to 240. If it is flat, they won't.
   them. ***Reversed the same day,*** see the next three points.
 - 2026-12-20: **B covers D = 0 to 100.** Nobody has tested A above 33, so we don't rely on it there. One
   more camera per scene (120 runs) has its largest D between 33 and 100. The 240 runs up to 33 stay.
-  A is used only beyond the largest blur B was trained on.
+  A is used only beyond the largest blur B was trained on. ***Reversed on 2026-12-22,*** see below.
+- 2026-12-22: **back to D ≤ 33 for B; large D moves to a new optional Phase 6.** Our lenses need at most
+  56 px (D ≈ 25 untiled, ≈ 33 tiled), and the final test scenes never go higher. Above that the ruler is
+  unreliable near depth edges and few patches pass. B trains only on cameras 0–1 (collect-a and collect-b).
+  collect-c (camera 2, D 33–100) is kept in `data/collect_large` for Phase 6, so it never mixes into
+  `data/collect_wide`. The bands 33–60 and 60–100, the "B against A above 33" rule and the "one more
+  large-D camera" rule move to Phase 6. This reverses the previous point.
 - 2026-12-20: **relative loss above D = 8.** With the plain error, 10% off would cost 10 at D = 100 and 1
   at D = 10, and large D would rule training. The price: large D is fitted less exactly in absolute units.
 - 2026-12-20: **the disc rule** for valid patches, for all runs. It costs about a third of the patches.

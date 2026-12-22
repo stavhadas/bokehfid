@@ -37,9 +37,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "src"))
 
 from bokehfid import correction_data as cd  # noqa: E402
-from bokehfid.io import load_image_float, save_png, save_run_meta, srgb_to_linear  # noqa: E402
+from bokehfid.io import load_image_float, save_png, save_run_meta  # noqa: E402
 from bokehfid.maps import load_scene  # noqa: E402
-from bokehfid.measure import measure_effective_blur_grid  # noqa: E402
 
 DEFAULT_CAMERAS = (0, 1)
 
@@ -66,28 +65,14 @@ def make_plan(scenes: list[str], cameras=DEFAULT_CAMERAS) -> list[dict]:
             for scene in scenes for k in cameras]
 
 
-def measure(aif_lin, out) -> tuple[dict, dict]:
-    """Blur of every patch of the output: (arrays for the .npz, entries for the .json)."""
-    start = time.perf_counter()
-    readings = measure_effective_blur_grid(aif_lin, srgb_to_linear(out), cd.PATCH, cd.STRIDE,
-                                           cd.TRIAL_BLURS)
-    return ({"r_grid": readings["d_eff"], "conf_grid": readings["confidence"],
-             "tex_grid": readings["texture_energy"]},
-            {"patch": cd.PATCH, "stride": cd.STRIDE, "r_limit": cd.TRIAL_BLURS[-1],
-             "measure_seconds": time.perf_counter() - start})
-
-
 def collect(scene: dict, run: dict, render) -> tuple[np.ndarray, dict, dict]:
     """One run: (output image, arrays for the .npz, entries for the .json)."""
-    aif, depth = scene["aif"], scene["depth_planar"]
-    # Not the seed of BokehNet's noise: a different word gives an independent number.
-    rng = np.random.default_rng(cd.stable_seed(run["scene"], run["camera"], "camera"))
-    camera = cd.random_camera(depth, rng, cd.CAMERA_D_RANGES[run["camera"]])
-    signed = cd.signed_defocus(depth, camera["K"], camera["disp_focus"])
+    aif = scene["aif"]
+    camera, signed = cd.camera_maps(scene["depth_planar"], run["scene"], run["camera"])
     D = np.abs(signed)
 
     out, info = render(aif, D, run["seed"])
-    readings, settings = measure(scene["aif_lin"], out)
+    readings, settings = cd.measure_grid(scene["aif_lin"], out)
     arrays = {
         "aif_256": cd.area_average(aif).transpose(2, 0, 1),
         "D_256": cd.area_average(D),
@@ -109,7 +94,7 @@ def remeasure(scene: dict, source: Path, run_id: str) -> tuple[dict, dict]:
     """
     old = cd.load_sample(source, run_id)
     meta = old.pop("meta")
-    readings, settings = measure(scene["aif_lin"], load_image_float(source / f"{run_id}.png"))
+    readings, settings = cd.measure_grid(scene["aif_lin"], load_image_float(source / f"{run_id}.png"))
     return {**old, **readings}, {**meta, **settings, "render_git_commit": meta["git_commit"]}
 
 

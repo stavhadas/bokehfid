@@ -1,6 +1,6 @@
 # Changelog for Thursday, 24 December
 
-*For project collaborators. Newest day first. Last update: Sunday 20 December, afternoon.*
+*For project collaborators. Newest day first. Last update: Tuesday 22 December.*
 
 ## Where we stand
 
@@ -13,12 +13,58 @@
   | Correction B | no data yet, not trained | 240 runs collected, not trained |
 
 - **The two modes fail differently.** Tiled: the blur is right only if the same tile also holds something sharp.
-  Untiled: about 1 px off on the calibration scenes, but 16 to 27% too much blur on the 120 training scenes.
+  Untiled: about 1 px off on the calibration scenes, but 17 to 27% too much blur on the 120 training scenes.
 - **B is blocked in both modes** until it passes its memorising test.
+- **Corrections and the final test cover blur up to 56 px (D up to about 33).** Larger D moved to a new optional
+  Phase 6.
 - **Not known yet:** how to get less than 20 px of blur in a tile with nothing sharp. Next idea: add a small sharp spot
   to the map.
 
 Background: [paper.md](paper.md). Next jobs and their commands: [todo.md](todo.md).
+
+## Tuesday, 22 December
+
+### Decisions
+
+- **Untiled Correction A gets refitted on the training scenes** (Phase 3 Step 6). The fit uses only the train split.
+  The validation scenes check it in a closed loop.
+- **The success rule, fixed before any result:** the new A must beat today's A at 13–30 and 30–56 px of wanted blur,
+  with its bias closer to zero, and be no more than 0.3 px worse at 2–13 px.
+- **Weighting for the untiled refit: 1a**, every patch counts equally, each bin of D reduced to its median. It was the
+  only option without bias in the trial fit.
+- **Tiled: build both corrections instead of choosing one.** The final benchmark, tiled, compares no correction,
+  Correction A, the tile-aware A, A with anchors (a small sharp spot in each tile's map), and Correction B. The
+  anchor test now sets the size of the spot.
+- **Collect more data wherever we can.** collect-c (120 untiled runs at D 33–100) was sent. It serves the refit above
+  D = 33, and Correction B. ***Changed later the same day,*** see the next point.
+- **Corrections and the final test stay in the realistic range: blur up to 56 px, D up to about 33.** Our lenses
+  never ask for more, the top of both curves is uncertain (untiled has no valid reading at D = 100, so it ends at 80),
+  and at large D the ruler itself goes wrong near depth edges. The response curves keep their full range, 0 to 100.
+  - The untiled refit of A and Correction B use only cameras 0–1 (collect-a and collect-b, 240 runs).
+  - collect-c is kept apart, in `data/collect_large`, for a **new optional Phase 6, Large D**. That phase trains and
+    tests above 33, re-rendering the same 8 locked test scenes with stronger lenses (100–250 px of blur).
+  - The report is now Phase 7.
+  - Two open decisions in the todo are gone: how to join the curve above the data, and whether to judge the
+    56+ px band. Neither matters below 33.
+
+### Results
+
+- **A trial fit found a problem with our weighting choice** (cameras 0–1, checked on the train split only). Giving
+  each run one vote per range of D makes the curve ask for too much blur at small D: typical error at 2–13 px 2.27 px,
+  against 1.38 for today's A. Counting every patch equally removes that bias (1.22 px). In this estimate, though, no
+  version beats today's A at 13–30 px. The weighting is open again: see [todo.md](todo.md).
+- **The final untiled refit (1a) is fitted.** Scored on the validation runs' uncorrected outputs (not yet a closed
+  loop), typical error at 2–13 / 13–30 / 30–56 px: new A 1.13 / 1.92 / 5.31 px, today's A 1.33 / 2.42 / 8.38 px. On
+  paper that passes the success rule; the closed loop on the validation scenes (72 runs) is the real test.
+
+### Built
+
+- `src/bokehfid/refit.py`, `scripts/refit_untiled_A.py`, `scripts/closed_loop_val.py` with `jobs/phase3_refit.sh`,
+  `scripts/analyze_val_loop.py`, and tests (including collect → loop → score with a fake BokehNet). The camera and
+  the blur measurement moved into `correction_data.py`, so the collection and the loop use the same code.
+- **The Notion tutorial now follows the range decision.** There is a new page, Phase 6 Large D (optional), and the
+  report is Phase 7. Phases 3–5 say "up to 56 px / D ≈ 33", and Phase 4 no longer says B covers 0–100. Every page
+  has a status line at the top.
 
 ## Sunday, 20 December
 
@@ -80,12 +126,14 @@ Background: [paper.md](paper.md). Next jobs and their commands: [todo.md](todo.m
   | Wanted blur | Measured ÷ wanted, 4 calibration scenes | Measured ÷ wanted, training scenes | Typical error, training scenes |
   | --- | --- | --- | --- |
   | 2–13 px | 1.00 | 1.27 | 1.8 px |
-  | 13–30 px | 1.03 | 1.16 | 3.5 px |
-  | 30–56 px | 1.08 | 1.24 | 9.3 px |
+  | 13–30 px | 1.03 | 1.17 | 3.7 px |
+  | 30–56 px | 1.08 | 1.23 | 9.2 px |
 
   ![Untiled BokehNet on the training scenes](figures/untiled_training_scenes.png)
 
-  A new curve fitted on these scenes lowers the typical error at 30–56 px from 9.3 to 4.5 px, on scenes it has not
+  Measured again with trial blurs up to 340 px (instead of 140), the numbers hardly changed.
+
+  A new curve fitted on these scenes lowers the typical error at 30–56 px from 9.2 to 4.7 px, on scenes it has not
   seen. The rest differs from scene to scene, so one curve can't remove it. These are predictions, not new runs.
 
 - **Tiled gap runs (8 runs): large blurs work, small ones don't.** We asked for one D everywhere, so nothing in any
@@ -109,6 +157,9 @@ Background: [paper.md](paper.md). Next jobs and their commands: [todo.md](todo.m
 
 ### Built
 
+- The Notion tutorial is up to date (22 December): finished steps have a ✅, and Phases 3 to 6 now plan for both
+  modes, with new steps for the untiled refit and the tiled correction.
+
 - 120 random Blender scenes for training, all rendered.
 - The scripts that collect the training data, and the network with its training script.
 - A recap paper of the whole project so far, with 37 figures. Its results are sorted by stage (response curve,
@@ -127,5 +178,7 @@ Background: [paper.md](paper.md). Next jobs and their commands: [todo.md](todo.m
 ## To decide together on Thursday
 
 - Is a correction of the tiled mode worth it, if running untiled gives a smaller error and is faster?
-- Which two stronger virtual lenses should test the corrections at large blur?
-- Should the final test include a stronger lens too? With our current lenses it never goes above D ≈ 25.
+- ~~Which two stronger virtual lenses should test the corrections at large blur?~~ Moved to the optional Phase 6
+  (22 December).
+- ~~Should the final test include a stronger lens too?~~ Decided 22 December: no. Phase 5 uses the realistic lenses,
+  and Phase 6 re-renders the test scenes with stronger ones.

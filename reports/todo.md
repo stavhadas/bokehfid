@@ -1,6 +1,6 @@
 # Todo: until the next work meeting (Thursday, 24 December)
 
-*Updated 2026-12-20. We now handle **both** modes, tiled and untiled. Each gets its own curve,
+*Updated 2026-12-22. We now handle **both** modes, tiled and untiled. Each gets its own curve,
 Correction A and Correction B. Details: [tiled_correction_analysis.md](experiments/tiled_correction_analysis.md),
 [phase3.md](checkpoints/phase3.md), [phase4.md](checkpoints/phase4.md).*
 
@@ -23,7 +23,7 @@ runai-bgu submit python -n <job-name> -c 8 -m 64Gi -g 1 --conda bokehfid --backo
   cd ~/bokehfid && mkdir -p runs/old_figures && mv reports/figures/phase3_once.png reports/figures/phase3_once_untiled.png runs/old_figures/ && git pull
   ```
 - [x] The 8 tiled gap runs: finished and copied.
-- [ ] **Measure the 240 runs again** with wider trial blurs (under an hour, BokehNet doesn't run). Can run at the same time:
+- [x] **Measure the 240 runs again** (done, copied to the laptop; the result above did not change) with wider trial blurs (under an hour, BokehNet doesn't run). Can run at the same time:
 
   ```bash
   runai-bgu submit python -n remeasure -c 8 -m 64Gi -g 1 --conda bokehfid --backoff-limit 0 -- "cd ~/bokehfid && git pull && source jobs/env.sh && bash jobs/collect_phase4.sh --remeasure"
@@ -35,17 +35,56 @@ runai-bgu submit python -n <job-name> -c 8 -m 64Gi -g 1 --conda bokehfid --backo
 
 ## 2. Untiled
 
-**Correction A**
-- [ ] **Decide:** refit the curve on the training scenes? It would lower the typical error at 30–56 px from 9.3 to about
-      4.5 px (a prediction). Scenes from the validation split stay out of the fit.
-- [ ] **Claude:** propose the success rule, fit the new curve (no GPU), and write the closed-loop script for validation
-      scenes. **You:** agree on the rule before seeing results.
-- [ ] Run one validation scene and look at it, then the rest: no correction, the old A and the new A.
-      *Command: follows with the script.*
+**Correction A** (Phase 3 Step 6; details in [phase3.md](checkpoints/phase3.md), Step 6)
+- [x] Decided: refit on the train split. Success rule fixed (the new A must beat today's A at 13–30 and 30–56 px,
+      with its bias closer to 0, and be no more than 0.3 px worse at 2–13 px).
+- [x] Claude: fit, validation closed loop and scoring scripts written and tested (no GPU).
+- [x] collect-c sent (camera 2, D 33–100, 120 runs, about 2.2 GPU-hours).
+- [x] **Decided (22 December): Phases 3–5 stay at D ≤ ≈33 (blur ≤ 56 px).** The refit and B use only cameras 0–1.
+      collect-c is for the new optional **Phase 6, Large D**.
+- [ ] **When collect-c finishes, move it out of `collect_wide` on the cluster.** It writes into the same folder, and the
+      refit, the validation loop and B read every run there. Do this **before** any of those jobs:
+
+  ```bash
+  cd ~/bokehfid && mkdir -p data/collect_large && mv data/collect_wide/train_*_2.* data/collect_large/
+  ```
+
+  Done when `ls ~/bokehfid/data/collect_wide/*.json | wc -l` gives 240 and `ls ~/bokehfid/data/collect_large/*.json | wc -l`
+  gives 120.
+- [ ] Copy it to the laptop for Phase 6, into its own folder (from the repo root, in PowerShell):
+
+  ```bash
+  scp "stavhad@bhn20:bokehfid/data/collect_large/*" data/collect_large/
+  ```
+- [x] **Decided 2026-12-22: weighting 1a**, every patch equal, through the median of each bin of D. In the trial
+      (5-fold, train split) it was the only option without bias: 1.22 / 2.68 / 4.52 px against today's A 1.38 / 2.37 /
+      5.60. The rule stays as fixed.
+- [x] ~~Decide: the join above the data~~ and ~~the 56+ px band~~: no longer needed, since Phases 3–5 stay below 56 px.
+      The join is revisited in Phase 6 with collect-c.
+- [x] Claude: fit the final curve on cameras 0–1 (`--weights patch_median`) and print the prediction for the
+      validation runs (in phase3.md). On paper it passes the rule there; the closed loop decides.
+- [ ] Commit and push (the job's `git pull` needs the new curve).
+- [ ] **Validation loop, one scene first** (6 runs, about 7 min), and look at it:
+
+  ```bash
+  runai-bgu submit python -n refit-val-one -c 8 -m 64Gi -g 1 --conda bokehfid --backoff-limit 0 -- "cd ~/bokehfid && git pull && source jobs/env.sh && bash jobs/phase3_refit.sh --count 1 --check-none"
+  ```
+
+  Then the rest (72 runs, about 1.3 GPU-hours):
+
+  ```bash
+  runai-bgu submit python -n refit-val -c 8 -m 64Gi -g 1 --conda bokehfid --backoff-limit 0 -- "cd ~/bokehfid && git pull && source jobs/env.sh && bash jobs/phase3_refit.sh"
+  ```
+
+  Copy back and score:
+
+  ```bash
+  scp -r stavhad@bhn20:bokehfid/runs/phase3/val_loop runs/phase3/
+  python scripts/analyze_val_loop.py
+  ```
 
 **Correction B** (after the overfit test passes)
-- [ ] **Decide:** start B with the 240 runs (D up to 33), or first collect the 120 runs at large D (collect-c, about 2
-      GPU-hours)? Claude suggests starting with the 240: our lenses need at most D = 28.
+- [x] Decided (2026-12-22): B trains on the 240 runs of cameras 0–1 (D up to 33). collect-c is for Phase 6.
 - [ ] **Overfit test on the GPU** (minutes). **Don't send it before Claude's fix is pushed,** and the fix may change
       the options:
 
@@ -74,21 +113,23 @@ runai-bgu submit python -n <job-name> -c 8 -m 64Gi -g 1 --conda bokehfid --backo
 unreliable, and 20 of our 25 planes in such tiles want less than 20 px
 ([figure](figures/tiled_gap.png), [analysis](experiments/tiled_correction_analysis.md)).
 
-- [ ] **Decide:** test the *anchor* idea (a small sharp spot in the map of each tile) before building the tile-aware A?
-      Claude suggests yes: about 4 runs, 12 GPU-minutes.
-- [ ] **Claude:** write the anchor test. Send one run, look at it, then the rest. *Command: follows with the script.*
-- [ ] **Then choose the tiled Correction A:**
-      - a small anchor works → A with anchors
-      - it doesn't → the tile-aware A, which helps mainly for blurs of 20 px or more
-- [ ] **Claude:** propose its success rule. **You:** agree before seeing any results.
-- [ ] Run one scene and look at it, then all 4 calibration scenes (24 runs, about 1.1 GPU-hours).
-      *Command: follows with the script.*
+**Decided 2026-12-22: build both tiled corrections, and benchmark all of them.** Phase 5, tiled mode, compares five
+methods: no correction, Correction A (the tiled card curve, inverted), the tile-aware A, A with anchors, and Correction B.
+
+- [ ] **You:** answer Claude's proposals (anchor placement, the tile-aware model and its inversion, the success rule,
+      what B builds on). Before any result they affect.
+- [ ] **Claude:** write the anchor test (D = 12 on brick, sharp spots of 16, 32, 64 and 128 px). It now sets the spot
+      size, rather than choosing between the two ideas. Send one run, look at it, then the rest (about 12 GPU-minutes).
+- [ ] **Claude:** build the anchor A and the tile-aware A, with tests.
+- [ ] Closed loop on the 4 calibration scenes, tiled, 6 lens settings: plain A, tile-aware A and anchor A (72 runs,
+      about 3 GPU-hours; tiled no correction is already measured). One scene first.
 - [ ] Compare with no correction (4.5 px mean error) and untiled (1.5 px).
 
-Then decide on a tiled B:
+The tiled B:
 
-- [ ] Is it worth about 11 GPU-hours of new tiled runs? It has to beat the tiled Correction A.
-- [ ] If yes, **Claude** first gives B an input that shows where the tiles are, and adapts the data collection.
+- [ ] It is now part of the benchmark, so it needs about 240 tiled runs (about 11 GPU-hours), and the overfit test
+      (Phase 4, Step 5) must pass first.
+- [ ] **Claude** first gives B an input that shows where the tiles are, and adapts the data collection.
 
 ## 4. For you, no GPU needed
 
@@ -101,14 +142,16 @@ Then decide on a tiled B:
 - [ ] Agree on the two decisions (refit A, and which data B starts with) in section 2.
 - [ ] **What should the final test compare?** Two modes × three methods doubles the runs. Decide before the test scenes are
       unlocked.
-- [ ] Should the final test include a stronger lens? Without one it never goes above D = 28.
+- [x] ~~Should the final test include a stronger lens?~~ Decided: no. Phase 5 uses the realistic lenses (≤ 56 px). The
+      optional Phase 6 re-renders the same test scenes with stronger lenses.
+- [ ] Phase 6: should the upper limit be D = 80 or 100? Decide before training on collect-c.
 
 ## 6. For Claude
 
 - [x] Plot the gap runs.
 - [ ] Keep the changelog up to date until Thursday.
 - [x] Check "untiled is correct" on the finished collect-a and collect-b runs, once they are copied.
-- [ ] Run Checkpoint 3, so that Notion matches the new direction, when you ask for it.
+- [x] Update the Notion tutorial (Checkpoint 3, 22 December): ✅ on finished steps, Phases 3–6 for both modes.
 - [x] Update the paper for both modes.
 - [ ] Write `correct_B` (Phase 4, Step 7), once the overfit test passes.
 
@@ -122,23 +165,5 @@ Then decide on a tiled B:
 
 ## Later, maybe
 
-- collect-c: 120 untiled runs at D = 33 to 100 (perhaps only to 80, since nothing above was measurable). One scene
-  first, look at it, then the rest (about 2 GPU-hours):
-
-  ```bash
-  runai-bgu submit python -n collect-c-one -c 8 -m 64Gi -g 1 --conda bokehfid --backoff-limit 0 -- "cd ~/bokehfid && git pull && source jobs/env.sh && bash jobs/collect_phase4.sh --cameras 2 --count 1"
-  ```
-
-  Copy and open its output, from the repo folder on the laptop:
-
-  ```bash
-  scp "stavhad@bhn20:bokehfid/data/collect_wide/train_0000_2.png" runs/phase4/
-  ```
-
-  Only if it looks right:
-
-  ```bash
-  runai-bgu submit python -n collect-c -c 8 -m 64Gi -g 1 --conda bokehfid --backoff-limit 0 -- "cd ~/bokehfid && git pull && source jobs/env.sh && bash jobs/collect_phase4.sh --cameras 2"
-  ```
-- Two stronger virtual lenses, to test the corrections above 56 px of blur.
+- Two stronger virtual lenses, to test the corrections above 56 px of blur (now Phase 6).
 - Training B on 25% and 50% of the scenes, to see whether more data would help.

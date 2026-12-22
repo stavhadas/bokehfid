@@ -1,6 +1,10 @@
 # Checkpoint 3
 
-**Status: Steps 1–4 done (2026-12-20). For Step 1, the answers were drafted by Claude at the students' request, and the
+**Range (2026-12-22): A is built and judged for wanted blur up to 56 px (D ≤ ≈33). Larger blur, including the check
+with stronger virtual lenses, is the optional Phase 6.**
+
+**Status: Steps 1–4 done (2026-12-20). Step 6 (untiled refit): code and tests done and the success rule fixed. The
+weighting is decided (1a, 2026-12-22) and the curve is fitted; the validation loop has not run yet. For Step 1, the answers were drafted by Claude at the students' request, and the
 students confirmed all four choices (see "Decisions" at the end).**
 
 ## Step 1: thinking through the inversion
@@ -276,6 +280,86 @@ One job, `jobs/phase3_untiled.sh`, in three stages. It can be stopped and restar
 
 **Open:** what A should do above the curve's top (209 px). Today it jumps from D = 80 to D = 100.
 
+## Step 6: untiled, refit A on the training scenes
+
+**Goal.** Today's untiled A comes from flat cards. On the 120 training scenes untiled BokehNet blurs 17–27% too much,
+more than the card curve says. We fit the same kind of curve on the **train** split (102 scenes) and check it in a
+closed loop on the **validation** split (18 scenes), against no correction and today's A.
+
+**Fixed before any result (students, 2026-12-22):**
+
+- **Success rule.** The new A succeeds if, against today's A, its typical error is smaller at 13–30 and 30–56 px,
+  its bias is closer to zero, and it is no more than 0.3 px worse at 2–13 px. Typical error is the median over runs
+  of each run's median |r − r\*|, on patches valid in all three outputs. The few patches above 56 px (cameras 0–1
+  reach r\* ≈ 66 px) are not judged. Large blur belongs to Phase 6 (decision of 2026-12-22).
+- **Data: cameras 0–1 only** (collect-a and collect-b, D up to 33). collect-c (camera 2, D 33–100) was sent on
+  2026-12-22, but the same day we decided that Phases 3–5 stay at D ≤ ≈33, so it is kept in `data/collect_large`
+  for Phase 6 and never copied into `data/collect_wide`. Where the data has gaps, the curve interpolates. Above the
+  last bin of D with ≥ 5 runs, it is the card curve, scaled to meet the fit there. How exactly to join it is no
+  longer a decision for Phase 3, since Phases 3–5 don't use that part.
+- **Weighting:** first 1b (each run counts equally in each 1-unit bin of D). After the trial fit below, the students
+  chose **1a** on 2026-12-22: every patch counts equally, each bin of D reduced to its median.
+- Unchanged from Step 1: valid patches only (the Phase 4 rule), isotonic, curve c (blurred patches, start at the card
+  curve's r_sharp = 2.05 px), midpoint for flat steps, clipping.
+
+**Built** (no GPU): `src/bokehfid/refit.py` (loading patches with a cache, weights, the fit, the join, the 5-fold
+check, the band table, "valid in all outputs"). Also `scripts/refit_untiled_A.py`, `scripts/closed_loop_val.py` with
+`jobs/phase3_refit.sh`, and `scripts/analyze_val_loop.py`. Tests: `tests/test_refit.py`, `tests/test_closed_loop_val.py`
+(collect → loop → score, with a fake BokehNet).
+
+### A trial fit on cameras 0–1 found a problem with the weighting
+
+The trial used cameras 0 and 1, as every Phase 3 fit does now. It was scored by 5-fold cross-validation by scene
+**on the train split only**. Typical error in px (bias in brackets):
+
+| Fit | 2–13 px | 13–30 px | 30–56 px |
+| --- | --- | --- | --- |
+| Today's A (cards) | 1.38 (+0.77) | 2.37 (+1.27) | 5.60 (+4.56) |
+| 1b: each run equal per bin, isotonic | 2.27 (−1.26) | 2.90 (−1.11) | 4.68 (−0.65) |
+| 1b, with each (run, bin) reduced to its median | 2.02 (−1.07) | 2.91 (−0.89) | 4.60 (−0.64) |
+| 1a: each patch equal, per-bin medians | 1.22 (+0.22) | 2.68 (+0.11) | 4.52 (−1.08) |
+| 1a, also with the sharp patches | 1.15 (+0.33) | 2.68 (+0.12) | 4.52 (−1.08) |
+
+- **With 1b the curve asks for too much blur at small D** (negative bias). Under the success rule it would fail at
+  2–13 px (0.6–0.9 px worse, against 0.3 allowed). The cause is the weighting itself, not the mean-vs-median question:
+  reducing each run's bin to its median barely helps. A likely reason: runs with few patches in a bin are mostly small
+  objects and edges, where readings run high. 1b gives each of them a full vote.
+- **With 1a (each patch equal) the bias is close to zero,** and it beats today's A at 2–13 and 30–56 px. At 13–30 px
+  it is worse than today's A (2.68 against 2.37 px), so 1a would also fail the rule, by its first condition. In this
+  estimate no variant passes the rule. It is only an estimate: it scores each curve on the uncorrected outputs, not
+  in a closed loop.
+- **The join at the top jumps.** The last bin with ≥ 5 runs (D 32–33) reads high. The card curve gets scaled by 1.49
+  above it, and at 56+ px the bias is about −7 px. Phases 3–5 don't use that part of the curve, so this is left to
+  Phase 6.
+- The trial's script also printed its prediction for the validation runs. Claude saw it, but it played no part in
+  the table above or in the options. The final prediction will be printed with the curve the students choose,
+  fitted on cameras 0–1.
+
+**Decided 2026-12-22 (students): 1a, each patch equal, through the median of each 1-unit bin of D.**
+
+### The final curve (1a, cameras 0–1, train split)
+
+`python scripts/refit_untiled_A.py --weights patch_median` wrote
+`reports/response/response_texture_untiled_train_c.json` and `reports/figures/phase3_refit_curve.png`. The data
+reaches D = 33; above it the card curve is scaled by 1.18 (not used in Phases 3–5). The new curve against the card
+curve: D = 10 → 23.3 px (card 22.2), D = 20 → 50.1 px (43.1), D = 30 → 71.7 px (68.2).
+
+A first run used the script's plain `patch` option, an isotonic fit straight through all patches. That is not the
+variant the students chose (its 5-fold numbers were 1.42 / 2.81 / 4.84 px), so the `patch_median` option was added
+to match the trial's 1a row. Its 5-fold numbers are the trial's: 1.22 / 2.68 / 4.52 px.
+
+**Prediction for the validation runs** (the curve scored on their uncorrected outputs, not a closed loop), typical
+error in px (bias in brackets):
+
+| | 2–13 px | 13–30 px | 30–56 px | 56+ px (not judged) |
+| --- | --- | --- | --- | --- |
+| No correction | 1.24 (+1.24) | 3.62 (+3.62) | 10.99 (+10.99) | 15.84 (+15.50) |
+| Today's A | 1.33 (+0.82) | 2.42 (+1.74) | 8.38 (+5.54) | 8.99 (+7.61) |
+| New A (1a) | 1.13 (−0.23) | 1.92 (−0.52) | 5.31 (−0.80) | 6.72 (+2.11) |
+
+On paper the new A passes all three parts of the rule on the validation runs. The 5-fold estimate on the train split
+did not pass at 13–30 px (2.68 against 2.37), so the two estimates disagree there. The closed loop decides.
+
 ## Decisions we made
 
 Confirmed by the students on 2026-12-20, before any closed-loop result:
@@ -302,5 +386,5 @@ Confirmed by the students on 2026-12-20, before any closed-loop result:
   reverses the switch to untiled for A, B and the final evaluation. Untiled becomes the reference. Analysis:
   [tiled_correction_analysis.md](../experiments/tiled_correction_analysis.md).
 - 2026-12-20 (students, later the same day): **handle both modes.** This replaces the two decisions above. On the 120
-  training scenes untiled BokehNet blurs 16–27% too much (`scripts/reports/untiled_training_scenes.py`), so it
+  training scenes untiled BokehNet blurs 17–27% too much (`scripts/reports/untiled_training_scenes.py`), so it
   isn't correct everywhere. Tiled and untiled each get their own curve, Correction A and Correction B.

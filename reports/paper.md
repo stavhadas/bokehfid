@@ -20,7 +20,7 @@ between the map and the blur. Without tiles, and without any correction, the mea
 drops from 9.2 to 3.0 px. This is one scene, one lens setting and one seed.
 
 On four calibration scenes with six lens settings each, the median error fell from 2.6 px with tiles to 1.0 px
-without. But on 120 more varied training scenes the untiled mode also fails: it draws about 16 to 27% too much
+without. But on 120 more varied training scenes the untiled mode also fails: it draws about 17 to 27% too much
 blur. The two modes therefore go wrong in different ways, and we correct both. With tiles, the blur is
 right only where the same tile also holds something sharp. Without tiles, a correction from the untiled curve
 removes most of the bias on the calibration scenes (+0.7 to −0.2 px). Still pending: a correction that knows
@@ -369,12 +369,15 @@ always on a visible surface. The cameras differ in the largest D of their map:
 
 | Cameras | Largest D in each map | Runs | Status |
 | --- | --- | --- | --- |
-| 1 and 2 | 10 to 33 | 240 | running |
-| 3 | 33 to 100 | 120 | next |
+| 1 and 2 | 10 to 33 | 240 | done: B trains on these |
+| 3 | 33 to 100 | 120 | collected for the optional large-D stage only |
 
-**Covering the whole range.** We first planned to stop at D = 33 and leave larger requests to A. But
-nobody has tested A up there, so B should learn the whole range that BokehNet accepts. Our own
-lenses do not need it: their largest blur, 56 px, takes only D ≈ 25 without tiles. Stronger lenses do.
+**The range B covers.** B trains and is judged only on D ≤ 33, the range our lenses need: their largest
+blur, 56 px, takes D ≈ 25 without tiles and ≈ 33 with them. The final test stays in the same range. We
+briefly planned to let B learn the whole range BokehNet accepts, because nobody has tested A above 33,
+but no test of ours reaches it, and the readings there are unreliable. Larger D is an optional last
+stage (Phase 6 of the tutorial) that re-renders the test scenes with stronger lenses. Stronger lenses do
+need it.
 On our first two scenes, untiled BokehNet drew about 2.2–2.9 px per unit of D, so D = 100 could mean a
 disc of 220 to 290 px. The untiled curve has no reliable reading at D = 100, so we
 may lower the limit to 80. Large D brings three problems:
@@ -428,8 +431,8 @@ TV, *total variation*, is the mean jump between neighbouring pixels. A larger λ
 **Fixed before seeing results:**
 
 - λ is chosen from 0, 0.01 and 0.1 by the weighted error of D̂ on validation scenes.
-- B is compared with A on the same patches, separately for D = 0–8, 8–33, 33–60 and 60–100. If B does not
-  beat A above 33, we say so and use A there.
+- B is compared with A on the same patches, separately for D = 0–8 and 8–33. The ranges 33–60 and 60–100
+  belong to the optional large-D stage. If B does not beat A there, we say so and use A.
 - Beyond the largest blur it was trained on, B hands over to A.
 
 **How to read the network.** If BokehNet's error did not depend on the image, the U-Net would have
@@ -696,15 +699,15 @@ correction, cover 120 more varied scenes. We took the patches that pass our vali
 | Wanted blur | r / r\*, calibration scenes | r / r\*, training scenes | Typical error, training scenes |
 | --- | --- | --- | --- |
 | 2–13 px | 1.00 | 1.27 | 1.8 px |
-| 13–30 px | 1.03 | 1.16 | 3.5 px |
-| 30–56 px | 1.08 | 1.24 | 9.3 px |
+| 13–30 px | 1.03 | 1.17 | 3.7 px |
+| 30–56 px | 1.08 | 1.23 | 9.2 px |
 
 ![Untiled BokehNet on the training scenes](figures/untiled_training_scenes.png)
 
 **Figure 31.** Untiled, no correction. Most training scenes lie above the dotted line, and above the curve that we
 measured on flat cards.
 
-A curve refitted on these scenes would lower the typical error at 30–56 px from 9.3 to about 4.5 px, on scenes it
+A curve refitted on these scenes would lower the typical error at 30–56 px from 9.2 to about 4.7 px, on scenes it
 was not fitted on. The rest differs from scene to scene, so no single curve can remove it. This is what
 B could learn. These are predictions, not new runs. We do not know yet why these scenes get more blur. In a
 simulation with known blurs, the ruler was off by only about 1 px on such patches, so it is
@@ -793,7 +796,8 @@ after the version of Correction A that knows the tiles, because B has to beat th
 
 #### 5.3.3 Untiled: data collected, not trained
 
-**The data.** All 240 runs with D up to 33 are collected, on 120 scenes. The 120 runs for D = 33 to 100 are not.
+**The data.** All 240 runs with D up to 33 are collected, on 120 scenes. B trains on these. The 120 runs for
+D = 33 to 100 are kept for the optional large-D stage.
 Section 5.2.2 shows what B could learn from them: an error that differs from scene to scene.
 
 **The first training pair** is shown in Figure 36. Of its 961 patches, 338 are valid. Before the disc rule
@@ -815,16 +819,15 @@ was probably the ruler mixing two depths, not BokehNet.
 | --- | --- | --- | --- |
 | error of D, requests of 0–8 | – | *pending* | *pending* |
 | error of D, 8–33 | – | *pending* | *pending* |
-| error of D, 33–60 | – | *pending* | *pending* |
-| error of D, 60–100 | – | *pending* | *pending* |
 | median blur error in a closed loop (px), our lenses | *pending* | *pending* | *pending* |
-| the same, two stronger virtual lenses | *pending* | *pending* | *pending* |
 
-The stronger lenses will also be the first test of A at large blur.
+Ranges above D = 33, and stronger virtual lenses, are left to the optional large-D stage.
 
 ### 5.4 Stage 4: final evaluation (pending)
 
-Planned: 8 locked test scenes × 4 lens settings × 3 methods × 2 seeds, for one mode.
+Planned: 8 locked test scenes × 4 lens settings × 3 methods × 2 seeds, for one mode. The lenses are the
+realistic ones (blur up to 56 px, D ≤ ≈33), so the results hold for that range. An optional last stage
+re-renders the same scenes with stronger lenses (100–250 px).
 Testing both modes doubles the runs, which is still to be decided. The
 project's targets are:
 
@@ -875,7 +878,7 @@ testing a correction on 24 cases where it could not work.
 - **The top of both curves is uncertain.** With tiles, only 12 boxes passed at D = 100, and the textures
   differ by 17.5 px. Without tiles, none passed.
 - **Neither correction has been tested at large blur**, and our final test scenes need at most 56 px.
-  Only the validation with stronger lenses will show what happens above D ≈ 25.
+  The corrections are built and tested only up to 56 px. Above that, only the optional large-D stage will tell.
 - **Training patches at large D come mostly from walls and big surfaces.** B may learn little there about
   small objects.
 - **The ruler finds the best-fitting uniform disc.** If BokehNet's blur has another shape, r is an
@@ -891,8 +894,8 @@ testing a correction on 24 cases where it could not work.
 ### Next steps
 
 1. Find out why B fails its overfit test, and fix it. This blocks B in both modes.
-2. **Untiled:** refit A on the training scenes and test it in a closed loop. Then train B on the 240 runs, and
-   decide whether to add the 120 runs for D = 33 to 100.
+2. **Untiled:** refit A on the training scenes (cameras 0–1) and test it in a closed loop. Then train B on the
+   240 runs. The 120 runs for D = 33 to 100 wait for the optional large-D stage.
 3. **Tiled:** test whether a small sharp spot in the map makes the rest of the tile blur correctly. Then choose how
    Correction A should handle the tiles, and only after that decide on B.
 4. Write down the final evaluation protocol, and only then unlock the test scenes.
@@ -931,10 +934,11 @@ All dates are in December 2026.
 | 20 | Curve type | isotonic | equal accuracy, better at large blurs |
 | 20 | Tiled or untiled, again | **untiled** for the curve, A, B and the final test | with tiles, blur is not a function of D alone |
 | 20 | Tiled or untiled, a third time | correct only the tiled mode (*reversed the same day*) | untiled was right to about 1 px on the calibration scenes |
-| 20 | Tiled or untiled, a fourth time | **both**, each with its own curve, A and B | untiled blurs 16–27% too much on the training scenes |
+| 20 | Tiled or untiled, a fourth time | **both**, each with its own curve, A and B | untiled blurs 17–27% too much on the training scenes |
 | 20 | Assets of validation scenes | separate from training | the test scenes are also all new |
 | 20 | Largest D in training | 33 (*reversed the same day*) | covers the largest blur in our scenes (56 px) |
-| 20 | Largest D in training, again | **100**, with one more camera per scene | nobody has tested A above 33 |
+| 20 | Largest D in training, again | 100, with one more camera per scene (*reversed on the 22nd*) | nobody has tested A above 33 |
+| 22 | Largest D for A, B and the final test, a third time | **33** (blur ≤ 56 px); D 33–100 is an optional extra stage | our lenses and test scenes never go higher, and large-D readings are unreliable |
 | 20 | Patches near depth edges | left out (the disc rule) | a wide blur there mixes two depths |
 | 20 | Loss at large D | relative error above D = 8 | otherwise large D would rule the training |
 | 20 | Variation of D inside a patch | at most 5%, or 0.25 | one patch should have one request |

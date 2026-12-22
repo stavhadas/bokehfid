@@ -88,6 +88,33 @@ def random_camera(depth_m, rng: np.random.Generator, max_d_range=MAX_D_RANGE) ->
             "max_D": max_d}
 
 
+def camera_maps(depth_m, scene: str, camera: int) -> tuple[dict, np.ndarray]:
+    """(camera, signed D map) of camera number ``camera`` of a scene, the same in every process.
+
+    The random camera is drawn from its own seed (not BokehNet's noise seed), so the collection and
+    the closed loop on the same run build the same map.
+    """
+    rng = np.random.default_rng(stable_seed(scene, camera, "camera"))
+    cam = random_camera(depth_m, rng, CAMERA_D_RANGES[camera])
+    return cam, signed_defocus(depth_m, cam["K"], cam["disp_focus"])
+
+
+def measure_grid(aif_lin, out_srgb) -> tuple[dict, dict]:
+    """Blur of every patch of an output: (arrays for the .npz, entries for the .json)."""
+    import time
+
+    from bokehfid.io import srgb_to_linear
+    from bokehfid.measure import measure_effective_blur_grid
+
+    start = time.perf_counter()
+    readings = measure_effective_blur_grid(aif_lin, srgb_to_linear(out_srgb), PATCH, STRIDE,
+                                           TRIAL_BLURS)
+    return ({"r_grid": readings["d_eff"], "conf_grid": readings["confidence"],
+             "tex_grid": readings["texture_energy"]},
+            {"patch": PATCH, "stride": STRIDE, "r_limit": float(TRIAL_BLURS[-1]),
+             "measure_seconds": time.perf_counter() - start})
+
+
 # --- grids and maps ----------------------------------------------------------------------------
 
 def to_grid(full, patch: int = PATCH, stride: int = STRIDE) -> np.ndarray:

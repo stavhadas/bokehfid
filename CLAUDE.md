@@ -23,7 +23,8 @@ tools** (`notion-fetch` with the page ID) and follow it.
 | Phase 3 Correction A | `423bacc07c0c8162b102df513c6e1eb1` |
 | Phase 4 Correction B | `423bacc07c0c819aa145f822ecfa8d7a` |
 | Phase 5 Final evaluation | `423bacc07c0c81de8446f59708a57778` |
-| Phase 6 Report and presentation | `423bacc07c0c81c3abcae5b0dd147885` |
+| Phase 6 Large D (optional) | `43ebacc07c0c8133b2d3e33e7e7dd7c6` |
+| Phase 7 Report and presentation | `423bacc07c0c81c3abcae5b0dd147885` |
 
 Parent course page (project definition and research proposal): `419bacc07c0c8075ae51df8a4784b59c`.
 
@@ -44,7 +45,7 @@ the code.
 
 When the user says "Checkpoint N":
 1. Read `reports/checkpoints/phaseN.md` and the figures it links.
-2. Fetch the main page and the pages for phases N+1 to 6.
+2. Fetch the main page and the pages for phases N+1 to 7.
 3. Where the results contradict the pages' assumptions (run counts, GPU-hour estimates,
    thresholds, design choices, function signatures, decision-table branches), update those
    Notion pages with targeted edits, keeping the tutorial's voice (TA to student, explanatory).
@@ -72,7 +73,12 @@ When the user says "Checkpoint N":
   default at 1024 px) and untiled. Each has its own response curve, Correction A and Correction B. Never
   mix tiled and untiled data or curves. With tiles, a region's blur also depends on the lowest D in its
   512 px tile (`reports/experiments/tiled_correction_analysis.md`). Untiled BokehNet is not exact either:
-  it blurs 16-27% too much on the training scenes.
+  it blurs 17-27% too much on the training scenes.
+- **Range of D (decided 2026-12-22):** the response curves cover D = 0–100 (trusted to about 80; above
+  that too few patches pass). Phases 3–5 (Corrections A and B, the final test) work only in the realistic
+  range our lenses need: blur ≤ 56 px, D ≤ ≈33. Training data for them is cameras 0–1 (collect-a, collect-b,
+  in `data/collect_wide`). Camera 2 (collect-c, D 33–100) lives in `data/collect_large` and is used only by the
+  optional Phase 6 (Large D), which re-renders the locked test scenes with stronger lenses.
 - Seeds default to `{0, 1, 2}`. Every run writes a JSON with all its inputs and the git commit.
 - `third_party/Genfocus/` is never edited. Upstream scripts run from that folder (LoRA path `"."`).
 - Logic lives in `src/bokehfid/`. Notebooks only display.
