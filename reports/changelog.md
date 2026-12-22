@@ -25,6 +25,11 @@ Background: [paper.md](paper.md). Next jobs and their commands: [todo.md](todo.m
 
 ## Tuesday, 22 December
 
+### Untiled Phase 4 finished
+
+- `phase4.md` has the filled Checkpoint 4 report for untiled: runtime 60 s per run (tiled about 125 s), both forms of
+  B, and where the checkpoints are. Left for the students: the reflection questions and the reading of r − g(D).
+
 ### Result: untiled, the forward model finds nothing to learn beyond the curve
 
 - **Overfit test passed** (0.1 px of error). **Trained, it predicts the measured blur barely better than g:** weighted error

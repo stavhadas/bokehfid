@@ -6,8 +6,10 @@
 
 > **Range, 2026-12-22:** B trains and is judged on D ≤ 33 only (cameras 0–1). Larger D is the optional Phase 6.
 
-**Status (2026-12-22): in progress. Steps 1–5 done (the overfit test passed), Steps 6–7 pending. There are no BokehNet results yet, so everything marked "pending"
-is still open.**
+**Status (2026-12-22): untiled finished; tiled in progress.** Untiled: Steps 1–7 done, and B's second form (a forward model)
+tested too. Neither form beats the refitted A, so untiled Phase 5 uses the refitted A and B is reported as a negative result.
+Still open for untiled: the students' reflection questions, the reading of r − g(D) (Step 3) and "structure or noise" (left to
+after Phase 5). Tiled: 240 runs being collected for the forward model; the rest waits for the tiled A (Phase 3).
 
 | Step | Status |
 | --- | --- |
@@ -18,6 +20,7 @@ is still open.**
 | 5. Overfit test | **passed (2026-12-22)** after two failures: the network learned dots, then too slowly. Fixed by starting B equal to A, and 1000 epochs at lr 0.003 (see Results) |
 | 6. Train, choose λ | done (22 December): λ = 0, confirmed by the students; B beats A on validation in both ranges, by about 18%. What B adds (structure or noise) is left open until after Phase 5 |
 | 7. Closed-loop validation | **done (22 December): B does not meet the rule; the refitted A is better in every band** (see Step 7 below) |
+| B, second form (forward model) | untiled done (22 December): overfit passes, but trained it predicts the blur barely better than g and moves A's map by under 1%, so no closed loop. Tiled: data being collected |
 
 ## Step 1: the learning setup
 
@@ -365,8 +368,8 @@ validation runs, the closed loop on one scene, then all 36.
 | --- | --- |
 | Training scenes (planned: 102 train, 18 validation) | 102 train, 18 validation: 204 + 36 runs (cameras 0 and 1) |
 | Valid patches, train / validation | 76,163 / 10,867 |
-| Time per BokehNet run, with measuring | pending (estimate: about 72 s) |
-| What r − g(D) looks like | pending |
+| Time per BokehNet run, with measuring (A100, 28 steps) | untiled **60 s** (about 6 s of it measuring; 240 runs, nearly all 58–60 s). Tiled about 125 s (about 15 s measuring; first runs of the tiled collection) |
+| What r − g(D) looks like | the students' reading of the first collected pair is still open (see Figures). Evidence since: the forward model, which sees the image, predicts r only 3% better than g on validation, so on untiled runs r − g(D) is mostly not predictable from the image |
 | Overfit test (4 runs, λ = 0, 300 epochs) | not passed. Error of D at the patch centres: 8.76 → 0.19 (λ = 0) and 0.14 (λ = 0.1). In the rest of the valid area: 8.91 and 8.66, against 8.76 for A |
 | Overfit test again, with the new loss and patch rule (same 4 runs, λ = 0, 300 epochs, laptop CPU) | not passed. Plain error of D over the middle of the patches: 8.82 → 6.90 (D = 0–8: 3.96 → 1.71; D = 8–33: 9.14 → 7.23). That run used the tiled curve, so A's error was 8.8 |
 | Cause, and the fix (22 December) | The residual started small and noisy: `scale` 0.1 and a randomly initialised last layer, so B learned far too slowly. Now the last layer starts at zero and `scale` at 1, so **B equals A at the start**. Then 300 epochs at lr 0.001 on the 4 runs (refit curve, A's error 1.93) reached 1.03 (laptop and GPU), still falling, and the learning rate decays to 0 at epoch 300 |
@@ -378,10 +381,14 @@ validation runs, the closed loop on one scene, then all 36.
 | Training against validation | no overfitting: at epoch 100 the training loss (0.741) equals the validation loss (0.745), and validation is flat after epoch 60–80. The leftover is noise that nothing can remove, or structure this network doesn't capture; the numbers can't tell which |
 | Structure or noise? (the students' reading of the figure below) | **left open on purpose (students' decision, 22 December): decided after Phase 5**, when the final test shows whether B's gain holds on scenes it never saw |
 | Closed loop on validation, typical error in px, none / A (refit) / B | 2-13 px: 1.28 / 0.76 / 0.98; 13-30 px: 3.62 / 1.69 / 1.97; 30-56 px: 10.53 / 3.75 / 5.32. **B does not meet the rule** |
+| B, second form: overfit test (4 runs, 1000 epochs, lr 0.003) | passed: error of r 0.09 / 0.07 / 0.12 px at 2-13 / 13-30 / 30-56 px (g alone 4.5 / 3.8 / 5.5) |
+| B, second form: validation error of the predicted blur, F / g (saved epoch 5 of 100) | weighted 1.63 / 1.68; plain 3.43 / 3.44 px; 2-13 px 0.98 / 1.16; 13-30 px 2.54 / 2.56; 30-56 px 4.99 / 4.93. Training error 1.56 → 1.52: not overfitting, little to learn |
+| B, second form: inversion on 3 validation runs | settles in 4-5 rounds, nothing at the cap; moves A's map by 0.04-0.12 D on average (under 1%). No closed loop (students' decision): it would give A again |
+| Checkpoints (not in git: weights are never committed) | first B: `runs/phase4/train/tv0_s0/best.pt`; second form: `runs/phase4/train/fwd_s0/best.pt`; 7.5 MB each, on the cluster and on the laptop |
 
 ## Figures
 
-- One collected scene: `runs/phase4/one_scene/` (pending)
+- One collected scene (untiled; the last panel is r − g(D)): ![one scene](../figures/paper/one_scene.png)
 - Overfit test, passed (curves): ![overfit passed](../figures/phase4_overfit_passed.png)
 - Overfit test, passed (maps): ![overfit maps](../figures/phase4_overfit_maps.png)
 - Overfit test, the first try, error at the patch centres only: ![overfit test](../figures/phase4_overfit.png)
@@ -393,7 +400,35 @@ validation runs, the closed loop on one scene, then all 36.
   big areas (down by 2 or more, the colour limit). Where A's map has small dents inside a flat patch (third sample, roof),
   B keeps part of them.
 
+## Checkpoint 4 report (untiled; tiled pending)
+
+```txt
+RESULTS
+- training scenes: 120 (val 18); valid patches: train 76,163 / val 10,867  (untiled; tiled: being collected,
+  first two runs 363 and 374 of 961)
+- what the r - g(D) residual looks like (structured / noise): students' reading open; the forward model predicts
+  r only 3% better than g from the image, so it is mostly noise for untiled runs
+- overfit test: passed after two failures (start B equal to A; 1000 epochs at lr 0.003): error of D 0.055 (A 1.93).
+  Second form: error of r about 0.1 px
+- lambda_TV chosen: 0 ; val MAE D: A 1.47 vs B 1.20 (weighted 0.855 vs 0.728)  (untiled)
+- closed-loop val (typical |r - r*| px, 2-13 / 13-30 / 30-56), untiled: none 1.28 / 3.62 / 10.53;
+  A (refit) 0.76 / 1.69 / 3.75; B 0.98 / 1.97 / 5.32. B fails the rule. Second form: not run, its map is
+  within 1% of A's
+- closed-loop val, tiled: not yet; data for the forward model being collected, baseline A waits for Phase 3
+- runtime per BokehNet run now: 60 s untiled, about 125 s tiled (A100, with measuring)
+FIGURES   phase4_overfit_passed.png, phase4_overfit_maps.png, phase4_train_curves.png, phase4_val_samples.png,
+          phase4_closed_loop.png
+SURPRISES / OPEN QUESTIONS
+- B won offline (-18%) and lost in the loop. A forward model shows why: untiled, the image adds almost nothing
+  to the blur once D is known; the inverse B's offline gain was most likely shrinkage of a noisy regression.
+- Untiled Phase 5: none, card-curve A, refitted A, and B (first form) reported as a negative result?
+```
+
 ## What surprised us
+
+- **B beat A offline and lost in the loop, and the reason is in the data.** Learned in the inverse direction, a noisy
+  input makes the guess of D shrink towards the middle, which lowers the offline error without helping in the loop. Learned
+  in the forward direction, the image turned out to add almost nothing once D is known (3%).
 
 - **Our scenes need less D than we thought.** On the first 2 scenes, untiled BokehNet drew about 2.2–2.9
   px per unit of D. So 56 px, the largest blur our lenses need, is only about D = 20–25, not 33. Large D
@@ -410,9 +445,8 @@ validation runs, the closed loop on one scene, then all 36.
 
 ## Open questions for Claude
 
-- Which stronger virtual lenses should Step 7 use, to test none, A and B at large D? Claude proposes
-  them before Step 7. Our final test scenes need at most 56 px, so without such a lens the final
-  evaluation would not show what B does above D ≈ 25.
+- ~~Which stronger virtual lenses should Step 7 use?~~ Answered 22 December: none in Phase 4. Stronger lenses are the
+  optional Phase 6, which re-renders the test scenes with them.
 - Do planes in front of and behind the focus blur differently? Phase 3 Step 4 will show it. If so, the
   saved focus side can become an input of the network.
 

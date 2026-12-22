@@ -257,6 +257,8 @@ collected. All of this can start now; nothing waits for Phase 3.
 
 - [ ] Read [paper.md](paper.md), and fill in the author names.
 - [ ] Interpret the first training pair (Figure 36): structure, or speckle? Write it in `phase4.md`, Step 3.
+- [ ] Answer Phase 4's three reflection questions in `phase4.md` (real photos; B wins on val but not on test; end to
+      end through BokehNet). This and the line above are all that is left of untiled Phase 4.
 
 ## 5. For the meeting
 
