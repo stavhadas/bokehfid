@@ -258,13 +258,59 @@ If it hurts the image near objects, that is a reason to look at λ > 0 and at th
   16-24 and 1.6 D too little at D = 24-34, where A is within 0.1. With the measured blur the offline test hid most of this.
   This is the question Step 1 asked: training inputs are noisy measured blurs, the closed loop feeds the clean wanted blur.
 
+## B, second form (forward model): design and rules, fixed 2026-12-22 before any result
+
+**Why a second form.** The students still want a tiled B, but not the recipe that failed untiled. The likely cause of the
+failure is the direction of the regression. The first B learned "which D produced this measured blur" (an estimate of D
+given a noisy r, which shrinks towards the middle), while the loop asks "which D gives this clean blur". The second form
+learns the direction BokehNet goes: **r̂ = F(D, image [, tiles' lowest D]) = g(D) + δ**, where g is the curve A inverts.
+The measurement noise is now in the target, so F estimates the mean blur for a given D, which is what the loop needs. At use
+time F is inverted numerically. Two more lessons are built in. F starts equal to g, so inverting a new F gives exactly A.
+And B only adds a **smooth correction to A's full-size map**, so depth edges stay as sharp as A's (the first B rebuilt the
+map from the 31 x 31 grid and smeared them).
+
+**How it is inverted** (`forward_net.invert`, `correct_B_forward`). Start from A's map D_A. A promises the blur g(D_A).
+Keep a correction c at 256 px. Each round, predict the blur of D_A + c with F (tiled: with the tiles' lowest D of that very
+map), compare it with A's promise, both seen through the patch grid as a measurement would, and take a damped Newton step
+(half the difference divided by g's slope). Stop when c moves by less than 0.05 anywhere, after at most 60 rounds. On a
+stress test (F 3 px below g everywhere, a hard edge) it settles in 28 rounds untiled (6 s on a laptop CPU) and 45 tiled (13 s).
+
+**Decisions (students, 2026-12-22):**
+- **Loss: relative above 16 px.** |r̂ − r| · 16 / max(r, 16): plain px up to 16 px (about D = 8, the first B's knee),
+  the same percentage costs the same above. No smoothness term: the map is F's input now, not its output.
+- **Cap: B moves A's map by at most max(1, 25% of A's D) per pixel.** It stops a poorly trained F from asking for
+  something wild where it has little data. The price: a true correction larger than 25% cannot be reached. The loop prints
+  how much of the map sits at the cap.
+- **Tiled data: 240 runs** (120 scenes x cameras 0 and 1, about 11 GPU-hours), the same cameras, seeds, measurement and
+  valid-patch rule as untiled, into `data/collect_tiled` (never mixed with untiled data: the dataset refuses a mixed folder,
+  and training refuses a curve of the other mode). Each run also stores the tiles' lowest D (`D_tile_low_256`), F's fifth input.
+- **Order: the tiled collection starts now, in parallel** with the untiled test of the second form.
+
+**Proposed by Claude, confirm before the overfit result:** the overfit test of F passes if the plain error of r over the
+masked middles is under 1 px in each band of r (2-13, 13-30, 30-56 px), plus a look at the predicted maps. (The first B's rule
+was 0.5 D, about 1.1 px.)
+
+**Rule for the untiled closed loop (fixed now, the same as Step 7):** against the refitted A, on the patches valid in all
+outputs, the typical error is smaller at 13-30 and 30-56 px, the |bias| there no worse by more than 0.3 px, and the typical
+error at 2-13 px no more than 0.3 px worse. `analyze_b_loop.py --b-method B_fwd` checks it. The tiled rule waits for the
+tiled A (Phase 3).
+
+**Order of work.** Overfit test of F (4 runs, 1000 epochs, lr 3e-3), training (lr 1e-3, 100 epochs), the offline check (does
+F predict the measured blur better than g, per band of r: logged as mae_B / mae_A), a look at the inversion on 2
+validation runs, the closed loop on one scene, then all 36.
+
 ## Decisions we made
+
+- 2026-12-22: **a second form of B, a forward model inverted at use time,** for tiled and first tested untiled. See the
+  section above for the design, the loss (relative above 16 px), the cap (25% of A's D, at least 1) and the rules. If it
+  passes the untiled rule, whether untiled Phase 5 uses it instead of the refitted A is a new decision for the students.
+- 2026-12-22: **tiled Phase 4 data: 240 runs, cameras 0 and 1, in `data/collect_tiled`,** collected now in parallel.
 
 - 2026-12-22: **untiled B is not carried into Phase 5.** B does not meet the rule fixed beforehand (the refitted A is better
   in every band of the closed loop), and the students accepted the result without a second attempt. The untiled final test
   uses the refitted A; B is reported as a negative result: content awareness did not help in this form, probably because it
   was trained on noisy measured blurs and is asked with clean wanted ones (a check, not a proof). A fix would train the
-  forward direction, the blur given D and the image, and invert it; it was not tried.
+  forward direction, the blur given D and the image, and invert it. (Tried the same day as B's second form, see above.)
 
 - 2026-12-20: **validation scenes have their own textures, models and HDRIs.** We pick λ and the best
   checkpoint on validation, and the test scenes hold only assets the network has never seen, so

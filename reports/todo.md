@@ -197,11 +197,61 @@ methods: no correction, Correction A (the tiled card curve, inverted), the tile-
 - [ ] Judge each tiled A against the rule (the analysis prints the verdict), compare with no correction (4.5 px mean
       error) and untiled (1.5 px).
 
-The tiled B:
+### The tiled B: B's second form (forward model), decided 22 December
 
-- [ ] It is now part of the benchmark, so it needs about 240 tiled runs (about 11 GPU-hours), and the overfit test
-      (Phase 4, Step 5) must pass first.
-- [ ] **Claude** first gives B an input that shows where the tiles are, and adapts the data collection.
+Not the recipe that failed untiled. B now learns the blur BokehNet gives for a map (and the image, and for tiled the tiles'
+lowest D), and is inverted at use time, as a smooth, capped correction of A's map. Design, decisions and both rules:
+[phase4.md](checkpoints/phase4.md), "B, second form". First tested on the untiled data we have, while the tiled data is
+collected. All of this can start now; nothing waits for Phase 3.
+
+- [x] **Claude:** `forward_net.py`, `correct_B_forward`, `train_correction.py --kind forward`, `collect_train.py --tiled`,
+      method `B_fwd` in the loop, `analyze_b_loop.py --b-method B_fwd`, tests.
+- [ ] **You:** confirm the overfit pass rule for F (plain error of r under 1 px in each band, 2-13 / 13-30 / 30-56 px, plus a
+      look at the maps) before the overfit result is in.
+- [ ] **Tiled collection, one scene first** (2 runs, about 6 min). Look at the PNG and the valid-patch count in the log:
+
+  ```bash
+  runai-bgu submit python -n tiled-collect-one -c 8 -m 64Gi -g 1 --conda bokehfid --backoff-limit 0 -- "cd ~/bokehfid && git pull && source jobs/env.sh && export OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 && bash jobs/collect_phase4.sh --tiled --count 1"
+  ```
+
+  Then all 240 runs (about 11 GPU-hours; resumable, the same command continues a stopped job):
+
+  ```bash
+  runai-bgu submit python -n tiled-collect -c 8 -m 64Gi -g 1 --conda bokehfid --backoff-limit 0 -- "cd ~/bokehfid && git pull && source jobs/env.sh && export OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 && bash jobs/collect_phase4.sh --tiled"
+  ```
+
+- [ ] **Untiled test of the second form, overfit first** (4 runs, 1000 epochs at lr 3e-3, a few minutes):
+
+  ```bash
+  runai-bgu submit python -n fwd-overfit -c 8 -m 64Gi -g 1 --conda bokehfid --backoff-limit 0 -- "cd ~/bokehfid && git pull && source jobs/env.sh && export OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 && python scripts/train_correction.py --kind forward --overfit-n 4 --epochs 1000 --lr 3e-3 --name fwd_overfit4"
+  ```
+
+  If it passes, the training (lr 1e-3, 100 epochs). The log's mae_B / mae_A per band answer "does F predict the measured
+  blur better than g?":
+
+  ```bash
+  runai-bgu submit python -n fwd-train -c 8 -m 64Gi -g 1 --conda bokehfid --backoff-limit 0 -- "cd ~/bokehfid && git pull && source jobs/env.sh && export OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 && python scripts/train_correction.py --kind forward --name fwd_s0"
+  ```
+
+  ```bash
+  scp -r stavhad@bhn20:bokehfid/runs/phase4/train/fwd_overfit4 stavhad@bhn20:bokehfid/runs/phase4/train/fwd_s0 runs/phase4/train/
+  ```
+
+  Then Claude looks at the inversion on 2 validation runs on the laptop.
+- [ ] **Closed loop with the second form, one scene first** (2 runs), then all 36 (about 45 min):
+
+  ```bash
+  runai-bgu submit python -n fwd-loop-one -c 8 -m 64Gi -g 1 --conda bokehfid --backoff-limit 0 -- "cd ~/bokehfid && git pull && source jobs/env.sh && export OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 && bash jobs/phase4_forward_loop.sh --count 1"
+  runai-bgu submit python -n fwd-loop -c 8 -m 64Gi -g 1 --conda bokehfid --backoff-limit 0 -- "cd ~/bokehfid && git pull && source jobs/env.sh && export OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 && bash jobs/phase4_forward_loop.sh"
+  ```
+
+  ```bash
+  scp -r stavhad@bhn20:bokehfid/runs/phase4/val_loop_fwd runs/phase4/
+  python scripts/analyze_b_loop.py --b-method B_fwd
+  ```
+- [ ] **Waits for Phase 3 (tiled):** which tiled A is B's baseline and the numbers to beat; whether the final tiled maps
+      carry anchor windows (the collected maps have none); then the tiled training, its closed loop, and the tiled line of
+      Checkpoint 4.
 
 ## 4. For you, no GPU needed
 
@@ -226,6 +276,7 @@ The tiled B:
 - [x] Update the Notion tutorial (Checkpoint 3, 22 December): ✅ on finished steps, Phases 3–6 for both modes.
 - [x] Update the paper for both modes.
 - [x] Write `correct_B` and the Step 7 closed loop (22 December; `scripts/closed_loop_val.py --methods B`, `scripts/analyze_b_loop.py`).
+- [x] Write B's second form (forward model) and the tiled collection (22 December; see section 3).
 
 ## Done
 

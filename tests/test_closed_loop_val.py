@@ -25,7 +25,7 @@ def script(name):
 
 
 def fake_renderer(calls):
-    def make_renderer(steps):
+    def make_renderer(steps, tiled=False):
         def render(aif, D, seed):
             calls.append((seed, float(D.max())))
             lin, out = srgb_to_linear(aif), np.empty_like(aif)
@@ -128,3 +128,28 @@ def test_collect_loop_and_score(tmp_path, monkeypatch, capsys):
     out = capsys.readouterr().out
     assert "2 with all methods" in out and "success rule for B" in out
     assert "how far B moved the map" in out and (tmp_path / "fig_b.png").is_file()
+
+    # B's second form: a new forward model is g, so inverting it asks for exactly A_train's map.
+    from bokehfid.forward_net import ForwardNet, save_checkpoint as save_forward
+
+    save_forward(tmp_path / "f.pt", ForwardNet(train_curve, base=4, depth=2), train_curve,
+                 base=4, depth=2, epoch=2, lam_tv=0.0, r_max=300.0)
+    f_args = ["--scene-root", str(tmp_path / "scenes"), "--collected", str(tmp_path / "collect"),
+              "--out", str(tmp_path / "loop_f"), "--methods", "B_fwd", "--b-checkpoint",
+              str(tmp_path / "f.pt")]
+    loop.main(f_args)
+    assert len(calls) == 12
+    out = capsys.readouterr().out
+    assert "inversion: 1 rounds, settled" in out
+    f = cd.load_sample(tmp_path / "loop_f", "train_0003_0_B_fwd")
+    assert f["meta"]["B_fwd"]["epoch"] == 2 and f["meta"]["inversion"]["settled"]
+    np.testing.assert_allclose(f["D_256"], f["D_A_256"], atol=1e-4)  # edges stay sharp, too
+    with pytest.raises(SystemExit, match="separately"):
+        loop.main(f_args[:-3] + ["B", "B_fwd", "--out", str(tmp_path / "both")])
+
+    analyze_b.main(["--collected", str(tmp_path / "collect"), "--loop-a", str(tmp_path / "loop"),
+                    "--b-method", "B_fwd", "--loop-b", str(tmp_path / "loop_f"),
+                    "--figure", str(tmp_path / "fig_f.png")])
+    out = capsys.readouterr().out
+    assert "forward model" in out and "2 with all methods" in out
+    assert (tmp_path / "fig_f.png").is_file()

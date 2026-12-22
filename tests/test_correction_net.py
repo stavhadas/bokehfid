@@ -237,3 +237,72 @@ def test_only_the_overfit_test_accepts_the_tiled_curve(script, data, tmp_path):
     assert (tmp_path / "overfit2_tv0.01_s0" / "best.pt").is_file()
     with pytest.raises(SystemExit, match="need 99"):
         script.main([*common, "--overfit-n", "99"])
+
+
+# --- B, second form: the forward model ---------------------------------------------------------
+
+def test_forward_training_beats_g_when_the_image_matters(script, data, tmp_path):
+    """The same runs: the blur is 1.2 or 0.8 times g by the image's colour. Only a forward model
+    that looks at the image can predict it; g alone (what A assumes) is off by about 20%."""
+    curve = json.loads(CURVE_PATH.read_text())
+    curve["meta"]["tiled"] = False
+    (tmp_path / "curve.json").write_text(json.dumps(curve))
+    script.main(["--kind", "forward", "--data", str(data), "--curve", str(tmp_path / "curve.json"),
+                 "--out", str(tmp_path), "--name", "fwd", "--epochs", "25", "--batch", "4",
+                 "--base", "8", "--depth", "3", "--lr", "0.01"])
+    log = rows(tmp_path / "fwd" / "log.csv")
+    assert "mae_B_13_30" in log[0] and "mae_B_0_8" not in log[0]
+    best = min(log, key=lambda row: row["err_B"])
+    assert len({row["mae_A"] for row in log}) == 1  # g does not change
+    assert best["mae_B"] < 0.5 * best["mae_A"] and best["err_B"] < 0.5 * best["err_A"]
+    assert all(row["train_tv"] == 0 for row in log)
+
+    from bokehfid import forward_net
+
+    model, info = forward_net.load_checkpoint(tmp_path / "fwd" / "best.pt")
+    assert info["epoch"] == best["epoch"] and not info["tiled"]
+    loader = torch.utils.data.DataLoader(CorrectionDataset(data, "val"), batch_size=4)
+    again = script.evaluate(model, loader, 0.0, "cpu", "forward")
+    assert again["mae_B"] == pytest.approx(best["mae_B"], rel=1e-3)
+
+
+def tiled_copy(data, folder):
+    """The runs of ``data``, marked tiled, with a tiles' lowest D map."""
+    shutil.copytree(data, folder)
+    for path in folder.glob("*.json"):
+        meta = json.loads(path.read_text())
+        path.write_text(json.dumps({**meta, "tiled": True}))
+        arrays = dict(np.load(folder / f"{path.stem}.npz"))
+        arrays["D_tile_low_256"] = np.full((256, 256), 2.0, np.float32)
+        np.savez(folder / f"{path.stem}.npz", **arrays)
+    return folder
+
+
+def test_tiled_runs_carry_the_tile_channel_and_never_mix(data, tmp_path):
+    tiled = tiled_copy(data, tmp_path / "tiled")
+    dataset = CorrectionDataset(tiled, "train")
+    assert dataset.tiled and len(dataset[0]) == 5 and dataset[0][4].shape == (1, 256, 256)
+    assert not CorrectionDataset(data, "train").tiled and len(CorrectionDataset(data, "train")[0]) == 4
+    for suffix in (".npz", ".json"):
+        shutil.copyfile(data / f"train_0000_0{suffix}", tiled / f"train_0000_0{suffix}")
+    with pytest.raises(ValueError, match="mixes tiled and untiled"):
+        CorrectionDataset(tiled, "train")
+
+
+def test_tiled_training_needs_the_forward_kind_and_the_tiled_curve(script, data, tmp_path):
+    tiled = tiled_copy(data, tmp_path / "tiled")
+    untiled_curve = json.loads(CURVE_PATH.read_text())
+    untiled_curve["meta"]["tiled"] = False
+    (tmp_path / "untiled.json").write_text(json.dumps(untiled_curve))
+    common = ["--data", str(tiled), "--out", str(tmp_path), "--base", "4", "--depth", "2",
+              "--epochs", "1"]
+    with pytest.raises(SystemExit, match="untiled only"):
+        script.main(common + ["--curve", str(CURVE_PATH)])
+    with pytest.raises(SystemExit, match="tiled curve"):
+        script.main(common + ["--kind", "forward", "--curve", str(tmp_path / "untiled.json")])
+    script.main(common + ["--kind", "forward", "--curve", str(CURVE_PATH), "--name", "t"])
+    from bokehfid import forward_net
+
+    model, info = forward_net.load_checkpoint(tmp_path / "t" / "best.pt")
+    assert model.tiled and info["tiled"]
+    assert json.loads((tmp_path / "t" / "run.json").read_text())["tiled"] is True

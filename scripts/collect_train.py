@@ -7,8 +7,9 @@ jobs/collect_phase4.sh:
     python scripts/collect_train.py                # every rendered scene that is not done yet
     python scripts/collect_train.py --cameras 2    # the large-D camera
     python scripts/collect_train.py --remeasure    # no GPU: see below
-For each scene and camera k: build the map D from the depth, run BokehNet untiled, and measure the
-blur on 64 px patches every 32 px, in linear light. Cameras 0 and 1 have a largest D of 10 to 33,
+    python scripts/collect_train.py --tiled        # BokehNet tiled, into data/collect_tiled
+For each scene and camera k: build the map D from the depth, run BokehNet untiled (or tiled, with
+--tiled), and measure the blur on 64 px patches every 32 px, in linear light. Cameras 0 and 1 have a largest D of 10 to 33,
 camera 2 of 33 to 100. The cameras and seeds follow from the scene's name, so a run gives the same
 result whenever it is done.
 
@@ -19,10 +20,12 @@ depends on the trial blurs.
 
 Writes per run <scene>_<k>, into data/collect_wide/ for cameras 0 and 1 (what Correction B and the
 refit use) and into data/collect_large/ for camera 2 (D 33-100, only for the optional Phase 6), so the
-two never mix. --out puts every run in one folder instead:
+two never mix. Tiled runs (cameras 0-1 only) go into data/collect_tiled/: tiled and untiled data never
+mix either. --out puts every run in one folder instead:
     .png   BokehNet's output
     .npz   aif_256 (3x256x256, sRGB), D_256 and D_signed_256 (positive in front of the focus),
-           and per patch r_grid, conf_grid, tex_grid, D_mean_grid, D_std_grid
+           and per patch r_grid, conf_grid, tex_grid, D_mean_grid, D_std_grid. Tiled runs also
+           D_tile_low_256: the tiles' lowest D over every pixel (tiles.tile_lowest), 256x256
     .json  camera, seed, settings. Written last, so it marks the run as done
 """
 import argparse
@@ -39,6 +42,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "src"))
 
 from bokehfid import correction_data as cd  # noqa: E402
+from bokehfid import tiles  # noqa: E402
 from bokehfid.io import load_image_float, save_png, save_run_meta  # noqa: E402
 from bokehfid.maps import load_scene  # noqa: E402
 
@@ -46,19 +50,23 @@ DEFAULT_CAMERAS = (0, 1)
 LARGE_CAMERAS = (2,)  # D 33-100: Phase 6, kept apart from the data B trains on
 
 
-def output_folder(camera: int, out: Path | None) -> Path:
-    """Where the runs of a camera go: ``out`` if given, otherwise by the kind of camera."""
+def output_folder(camera: int, out: Path | None, tiled: bool = False) -> Path:
+    """Where the runs of a camera go: ``out`` if given, otherwise by the kind of camera and mode."""
     if out is not None:
         return out
+    if tiled:
+        if camera in LARGE_CAMERAS:
+            raise ValueError("tiled runs are collected for cameras 0-1 only")
+        return REPO_ROOT / "data" / "collect_tiled"
     return REPO_ROOT / "data" / ("collect_large" if camera in LARGE_CAMERAS else "collect_wide")
 
 
-def make_renderer(steps: int):
+def make_renderer(steps: int, tiled: bool = False):
     """f(aif, D, seed) -> (output, info). Loads the model; torch is imported only here."""
     from bokehfid.genfocus_wrapper import load_pipeline, run_bokeh
 
     pipe = load_pipeline()
-    return lambda aif, D, seed: run_bokeh(pipe, aif, D, seed=seed, steps=steps, tiled=False,
+    return lambda aif, D, seed: run_bokeh(pipe, aif, D, seed=seed, steps=steps, tiled=tiled,
                                           return_info=True)
 
 
@@ -75,8 +83,12 @@ def make_plan(scenes: list[str], cameras=DEFAULT_CAMERAS) -> list[dict]:
             for scene in scenes for k in cameras]
 
 
-def collect(scene: dict, run: dict, render) -> tuple[np.ndarray, dict, dict]:
-    """One run: (output image, arrays for the .npz, entries for the .json)."""
+def collect(scene: dict, run: dict, render, tiled: bool = False) -> tuple[np.ndarray, dict, dict]:
+    """One run: (output image, arrays for the .npz, entries for the .json).
+
+    ``tiled`` must say how ``render`` runs BokehNet: it is recorded, and tiled runs also store the
+    tiles' lowest D.
+    """
     aif = scene["aif"]
     camera, signed = cd.camera_maps(scene["depth_planar"], run["scene"], run["camera"])
     D = np.abs(signed)
@@ -91,12 +103,14 @@ def collect(scene: dict, run: dict, render) -> tuple[np.ndarray, dict, dict]:
         "D_mean_grid": cd.to_grid(D),
         "D_std_grid": cd.grid_std(D),
     }
-    meta = {**run, "split": scene["meta"]["split"], **camera, "tiled": False,
+    if tiled:
+        arrays["D_tile_low_256"] = cd.area_average(tiles.tile_lowest(D))
+    meta = {**run, "split": scene["meta"]["split"], **camera, "tiled": bool(tiled),
             "image_px": aif.shape[0], **settings, "bokehnet": info}
     return out, arrays, meta
 
 
-def remeasure(scene: dict, source: Path, run_id: str) -> tuple[dict, dict]:
+def remeasure(scene: dict, source: Path, run_id: str, tiled: bool = False) -> tuple[dict, dict]:
     """A finished run with new readings: (arrays, entries for the .json).
 
     BokehNet's output is 8-bit, so the saved PNG is exactly what was measured the first time. The
@@ -104,6 +118,9 @@ def remeasure(scene: dict, source: Path, run_id: str) -> tuple[dict, dict]:
     """
     old = cd.load_sample(source, run_id)
     meta = old.pop("meta")
+    if bool(meta.get("tiled", False)) != tiled:
+        raise ValueError(f"{run_id} in {source} is {'tiled' if meta.get('tiled') else 'untiled'}; "
+                         "--remeasure does not cross modes")
     readings, settings = cd.measure_grid(scene["aif_lin"], load_image_float(source / f"{run_id}.png"))
     return {**old, **readings}, {**meta, **settings, "render_git_commit": meta["git_commit"]}
 
@@ -135,9 +152,18 @@ def main(argv=None):
     parser.add_argument("--source", type=Path, default=REPO_ROOT / "data" / "collect",
                         help="where --remeasure reads")
     parser.add_argument("--out", type=Path, help="one folder for every run (default: "
-                        "data/collect_wide for cameras 0-1, data/collect_large for camera 2)")
+                        "data/collect_wide for cameras 0-1, data/collect_large for camera 2, "
+                        "data/collect_tiled with --tiled)")
+    parser.add_argument("--tiled", action="store_true",
+                        help="run BokehNet tiled (cameras 0-1), into data/collect_tiled")
     args = parser.parse_args(argv)
-    if args.remeasure and any(output_folder(k, args.out).resolve() == args.source.resolve()
+    if args.tiled and any(k in LARGE_CAMERAS for k in args.cameras):
+        parser.error("tiled runs are collected for cameras 0-1 only")
+
+    def folder_of(camera):
+        return output_folder(camera, args.out, args.tiled)
+
+    if args.remeasure and any(folder_of(k).resolve() == args.source.resolve()
                               for k in args.cameras):
         parser.error("--remeasure must not write over its own source")
 
@@ -151,7 +177,7 @@ def main(argv=None):
         plan = available
 
     def done(run):
-        return (output_folder(run["camera"], args.out) / f"{run['run_id']}.json").is_file()
+        return (folder_of(run["camera"]) / f"{run['run_id']}.json").is_file()
 
     todo = [run for run in plan if not done(run)][:args.limit]
     print(f"{len(scenes)} scenes, {len(plan)} runs: {sum(map(done, plan))} done, "
@@ -163,7 +189,7 @@ def main(argv=None):
     if not todo:
         return
 
-    render = None if args.remeasure else make_renderer(args.steps)
+    render = None if args.remeasure else make_renderer(args.steps, args.tiled)
     failed, seconds, scene, start = [], [], None, time.perf_counter()
     for number, run in enumerate(todo, 1):
         t0 = time.perf_counter()
@@ -172,11 +198,11 @@ def main(argv=None):
                 scene = load_scene(args.scene_root / run["scene"], with_depth=not args.remeasure)
             if args.remeasure:
                 out = args.source / f"{run['run_id']}.png"
-                arrays, meta = remeasure(scene, args.source, run["run_id"])
+                arrays, meta = remeasure(scene, args.source, run["run_id"], args.tiled)
             else:
-                out, arrays, meta = collect(scene, run, render)
+                out, arrays, meta = collect(scene, run, render, args.tiled)
                 meta["steps"] = args.steps
-            save(output_folder(run["camera"], args.out), run["run_id"], out, arrays, meta)
+            save(folder_of(run["camera"]), run["run_id"], out, arrays, meta)
         except Exception:  # one bad run should not stop the others
             traceback.print_exc()
             failed.append(run["run_id"])
@@ -193,7 +219,7 @@ def main(argv=None):
           + (f", {np.mean(seconds):.0f} s per run" if seconds else "")
           + (f"; FAILED: {', '.join(failed)}" if failed else ""))
 
-    for folder in sorted({output_folder(run["camera"], args.out) for run in plan}):
+    for folder in sorted({folder_of(run["camera"]) for run in plan}):
         totals = {"train": [0, 0], "val": [0, 0]}
         for path in sorted(folder.glob("train_*.json")):
             sample = cd.load_sample(folder, path.stem)

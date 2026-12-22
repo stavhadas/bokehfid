@@ -52,6 +52,18 @@ def correct_B(model, r_star, aif, curve: ResponseCurve, r_max: float) -> np.ndar
     return np.where(r_star > r_max, correct_A(r_star, curve), D).astype(np.float32)
 
 
+def correct_B_forward(model, r_star, aif, curve: ResponseCurve, r_max: float = np.inf, **options):
+    """Correction B, second form (Phase 4): invert a forward model of BokehNet.
+
+    ``model`` is a ForwardNet (``forward_net.load_checkpoint``) built on ``curve``; a tiled one
+    reads the tiles' lowest D of every map it tries. Returns (D float32, info): A's map plus a
+    smooth, capped correction; see ``forward_net.invert``. Runs on the CPU.
+    """
+    from bokehfid.forward_net import invert
+
+    return invert(model, r_star, aif, curve, r_max, **options)
+
+
 # --- tiled mode (Phase 3 Step 7) -------------------------------------------------------------------
 # Tiled BokehNet blurs a region as asked only if its 512 px tile also holds something sharp (the
 # tile rule). Two answers, both built, both benchmarked in Phase 5:

@@ -10,12 +10,12 @@
   | --- | --- | --- |
   | Response curve | done: too little blur (about 1.7 px per unit of D up to 30) | done: too much (about 2.2 px per unit) |
   | Correction A | tried on one scene: mean error 9.2 → 7.2 px | tried on 4 scenes: 1.49 → 1.22 px |
-  | Correction B | no data yet, not trained | trained; better than A offline (−18% error of D); closed loop next |
+  | Correction B | second form (forward model) written; 240 tiled runs being collected | first form: better offline, worse than the refitted A in the closed loop; second form being tested |
 
 - **The two modes fail differently.** Tiled: the blur is right only if the same tile also holds something sharp.
   Untiled: about 1 px off on the calibration scenes, but 17 to 27% too much blur on the 120 training scenes.
-- **Untiled B is trained and beats A offline** (weighted error 0.728 against 0.855); the closed loop decides. Tiled B still
-  waits for its data and for the tiled A.
+- **Untiled B (first form) lost to the refitted A in the closed loop.** A second form, a forward model of BokehNet
+  inverted at use time, is written and is first tested on the untiled data; the tiled data for it is being collected.
 - **Corrections and the final test cover blur up to 56 px (D up to about 33).** Larger D moved to a new optional
   Phase 6.
 - **Not known yet:** how to get less than 20 px of blur in a tile with nothing sharp. Next idea: add a small sharp spot
@@ -24,6 +24,26 @@
 Background: [paper.md](paper.md). Next jobs and their commands: [todo.md](todo.md).
 
 ## Tuesday, 22 December
+
+### Correction B, second form: a forward model, inverted at use time (code ready, nothing run yet)
+
+- **Why.** The first B learned "which D produced this measured blur". Measured blur is noisy, so that answer shrinks
+  towards the middle, and in the loop (clean wanted blur) it asked for 1-1.6 D too little. The second form learns the
+  direction BokehNet goes, the blur for a given map and image, r = g(D) + δ, and finds the map by inverting it. It only adds
+  a smooth correction to A's map, so depth edges stay sharp. An untrained network gives exactly A.
+- **Decided (students):** loss relative above 16 px; B moves A's map by at most 25% of A's D (at least 1 unit); tiled data is
+  240 runs (cameras 0 and 1, about 11 GPU-hours) in `data/collect_tiled`, collected now, in parallel with the untiled test.
+- **Rules fixed before any result:** the untiled closed loop uses Step 7's rule against the refitted A. Proposed, to confirm:
+  the overfit test passes under 1 px of error of r in each band.
+- **New code:** `src/bokehfid/forward_net.py`, `correct_B_forward`, `train_correction.py --kind forward`,
+  `collect_train.py --tiled`, method `B_fwd` in `closed_loop_val.py`, `analyze_b_loop.py --b-method B_fwd`,
+  `jobs/phase4_forward_loop.sh`. Commands: [todo.md](todo.md), section 3.
+
+### Paper updated
+
+- [paper.md](paper.md) now covers everything up to today: the scene-curve A on the validation scenes, the anchor test
+  (16 px), the tile model, the first scene of the tiled loop (preliminary), and Correction B (overfit test passed,
+  trained, better offline, not better in the loop). New figures: `phase3_anchor_test.png`, `phase3_tile_model.png`.
 
 ### Result: B does not beat the refitted A in the closed loop (Phase 4 Step 7, untiled)
 

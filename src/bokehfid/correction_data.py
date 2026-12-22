@@ -285,6 +285,10 @@ class CorrectionDataset:
     Only runs of ``cameras`` are read (the number at the end of the name, ``train_0003_1`` is camera
     1). B stops at D = 33, so by default that is cameras 0 and 1: a camera 2 run (D 33-100, Phase 6)
     that ends up in the folder is left out.
+
+    Tiled and untiled runs never mix: a folder with both raises ValueError. ``tiled`` says which
+    (a run without the entry is untiled). Items of tiled runs carry a fifth tensor, (1, 256, 256):
+    the tiles' lowest D over every pixel (``D_tile_low_256``, from collect_train.py --tiled).
     """
 
     def __init__(self, folder, split: str, thresholds: Thresholds = Thresholds(),
@@ -292,11 +296,19 @@ class CorrectionDataset:
         if split not in ("train", "val"):
             raise ValueError(f"split must be train or val, got {split!r}")
         self.names, self.skipped, self.items, self.n_valid, self.r_max = [], [], [], 0, 0.0
+        self.tiled = None
         # The JSON is written last, so a run that has one is complete.
         for path in sorted(Path(folder).glob("train_*.json")):
             if int(path.stem.rsplit("_", 1)[1]) not in cameras:
                 continue
-            if json.loads(path.read_text(encoding="utf-8"))["split"] != split:
+            meta = json.loads(path.read_text(encoding="utf-8"))
+            tiled = bool(meta.get("tiled", False))
+            if self.tiled is None:
+                self.tiled = tiled
+            elif tiled != self.tiled:
+                raise ValueError(f"{folder} mixes tiled and untiled runs ({path.stem} is "
+                                 f"{'tiled' if tiled else 'untiled'}); keep them in separate folders")
+            if meta["split"] != split:
                 continue
             sample = load_sample(folder, path.stem)
             ok, valid = sample_masks(sample, thresholds)
@@ -308,8 +320,12 @@ class CorrectionDataset:
             self.names.append(path.stem)
             self.n_valid += int(valid.sum())
             self.r_max = max(self.r_max, float(sample["r_grid"][valid].max()))
-            self.items.append((r[None], sample["aif_256"], sample["D_256"][None],
-                               patch_mask(valid, *geometry)[None]))
+            item = (r[None], sample["aif_256"], sample["D_256"][None],
+                    patch_mask(valid, *geometry)[None])
+            if tiled:
+                item += (sample["D_tile_low_256"][None],)
+            self.items.append(item)
+        self.tiled = bool(self.tiled)
 
     def __len__(self):
         return len(self.items)

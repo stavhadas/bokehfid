@@ -40,11 +40,12 @@ def setup(tmp_path, monkeypatch):
     (tmp_path / "scenes" / "train_0001").mkdir()  # not rendered yet
     monkeypatch.setattr(maps, "load_depth", lambda folder: depth)
     monkeypatch.setattr(cd, "TRIAL_BLURS", np.arange(0, 81, 2.0))
-    calls = []
+    calls, modes = [], []
 
-    def make_renderer(steps):
+    def make_renderer(steps, tiled=False):
         def render(aif, D, seed):
             calls.append((seed, float(D.max())))
+            modes.append(tiled)
             lin, out = srgb_to_linear(aif), np.empty_like(aif)
             for level in np.unique(D):
                 out = np.where((D == level)[..., None], disc_blur(lin, 1.7 * level), out)
@@ -53,6 +54,7 @@ def setup(tmp_path, monkeypatch):
 
     monkeypatch.setattr(module, "make_renderer", make_renderer)
     args = ["--scene-root", str(tmp_path / "scenes"), "--out", str(tmp_path / "collect")]
+    module.modes = modes
     return module, args, calls, tmp_path
 
 
@@ -135,7 +137,7 @@ def test_a_failed_run_does_not_stop_the_others(setup, monkeypatch):
             raise RuntimeError("out of memory")
         return good(aif, D, seed)
 
-    monkeypatch.setattr(module, "make_renderer", lambda steps: sometimes)
+    monkeypatch.setattr(module, "make_renderer", lambda steps, tiled=False: sometimes)
     with pytest.raises(SystemExit):
         module.main([*args, "--count", "1"])
     assert [p.stem for p in (tmp_path / "collect").glob("*.json")] == ["train_0000_1"]
@@ -145,3 +147,29 @@ def test_no_scenes(setup):
     module, args, *_ = setup
     with pytest.raises(SystemExit, match="no rendered scenes"):
         module.main([*args, "--first", "50"])
+
+
+def test_tiled_collection(setup):
+    from bokehfid import tiles
+
+    module, args, calls, tmp_path = setup
+    module.main([*args, "--count", "1", "--tiled"])
+    assert module.modes == [True, True]  # BokehNet ran tiled
+    sample = cd.load_sample(tmp_path / "collect", "train_0000_0")
+    assert sample["meta"]["tiled"] is True
+    _, signed = cd.camera_maps(maps.load_depth(None), "train_0000", 0)
+    want = cd.area_average(tiles.tile_lowest(np.abs(signed)))
+    assert sample["D_tile_low_256"] == pytest.approx(want, abs=1e-4)
+    assert len(cd.CorrectionDataset(tmp_path / "collect", "train")[0]) == 5
+
+    assert module.output_folder(0, None, tiled=True) == ROOT / "data" / "collect_tiled"
+    assert module.output_folder(0, None) == ROOT / "data" / "collect_wide"
+    with pytest.raises(SystemExit):
+        module.main([*args, "--tiled", "--cameras", "2", "--dry-run"])
+
+    # --remeasure does not cross modes: tiled runs are not measured into an untiled folder.
+    new = tmp_path / "again"
+    with pytest.raises(SystemExit):
+        module.main([*args[:2], "--remeasure", "--source", str(tmp_path / "collect"), "--out",
+                     str(new)])
+    assert not list(new.glob("*.json"))
