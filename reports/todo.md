@@ -330,6 +330,12 @@ Code written and tested on a CPU with made-up scenes: `src/bokehfid/metrics.py`,
   ```
 - [ ] **Tiled evaluation**: the 4 methods that exist now can run; B is added by running the same command again once Phase 4
       delivers it (tiled B is not wired into `evaluation.py` yet: `load_resources` raises `NotImplementedError`).
+- [ ] **Optional, decide when reading the paper: a loose-rule version of the blur metric** (paper.md, Section 5.6 callout). Students decide:
+      whether to do it, the one setting (proposed: D may vary 20% inside a patch and 25% in the blur's reach), the control
+      threshold (Blender's GT read the same way under about 0.5 px), and the bands. Then Claude writes the re-analysis script
+      (reads saved outputs, writes `results_loose.csv`), the `--loose` summary, tests and the protocol entry; after `p5-tiled-2`
+      it runs on the cluster as a CPU job (about 2 hours, `UNLOCK_TEST=True`); then the control is checked and it is written up.
+
 - [ ] Validate `blur_size_error` against Phase 4's published numbers (untiled validation, refitted A: 0.69 / 1.69 / 3.75 px)
       once `runs/phase3/val_loop` is on the laptop. Not done.
 

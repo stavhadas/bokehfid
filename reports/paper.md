@@ -768,6 +768,21 @@ image, 23 lie in front of the focus, and the 30–56 px band holds one patch per
 images. The test therefore speaks for wanted blur up to about 30 px, mostly behind the focus plane, and says nothing
 about the largest blurs.
 
+> **[OPTIONAL: a loose-rule version of the blur metric. Note to the authors, to go over when we read the paper; delete or
+> keep after we decide.]**
+> *What it would be.* A second reading of the same outputs, with the rule on which patches count relaxed: today the
+> wanted blur may vary by at most 5% of its value inside a 64 px patch and by 10% over the area the blur reaches
+> (Section 4.2); for example 20% and 25%. Tilted near surfaces such as a table or floor would then pass, and the
+> front-of-focus and 30-56 px bands, nearly empty above, would have patches. For the tiled mode this is where the
+> corrections were weakest (the near planes at 30-56 px).
+> *What it would cost.* The ruler fits one disc per patch, so a patch whose blur changes across it is read less
+> exactly. The control is Blender's own picture read with the same loose rule: if it stays under about 0.5 px, the
+> version measures BokehNet and not the ruler; if not, we drop it. It would be a post hoc sensitivity analysis with one
+> setting fixed beforehand, shown next to the primary result and never in its place. It needs no new renders, only about
+> 2 hours of CPU on the cluster after the tiled runs, plus a short script.
+> *To decide when we read:* do we want it; the one setting; the control threshold; which bands to report. The action
+> items are in `reports/todo.md`, section 3b.
+
 **Point lights.** Of the lights that the thin lens blurs to at least twice their sharp size, Blender's picture
 shows 97% as blurred discs by our measure, and BokehNet's output 20% without correction, 18% and 17% with the two
 curves, and 14% with B. About one light in five becomes a disc whatever the map says (Figure 43).
@@ -821,7 +836,8 @@ meant to do this, but its middle band has no data above D ≈ 20, exactly where 
 - **The tiled corrections were developed and tested on the same 4 calibration scenes** of flat, textured planes.
   The untiled scene-curve A was checked on separate validation scenes, and then on the eight held-out test scenes
   (Section 5.6). The tiled corrections have not yet been evaluated there.
-- **Blur up to 56 px only.** All corrections are built and judged for D ≤ 33.
+- **Blur up to 56 px only.** All corrections are built and judged for D ≤ 33. On the test scenes only blur up to about 30 px, mostly behind
+  the focus plane, has enough valid patches (Section 5.6; a loose-rule check is proposed there).
 - **The anchor size was chosen on one flat card at one D**, and windows smaller than 16 px were not tried.
 - **The ruler finds the best-fitting uniform disc.** If BokehNet's blur has another shape, r is an effective size.
 - **Training patches at large D come mostly from walls and big surfaces**, so a learned correction sees little of
