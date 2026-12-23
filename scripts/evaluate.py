@@ -9,13 +9,14 @@ The test folder opens only with UNLOCK_TEST=True and a committed, unchanged
 reports/checkpoints/phase5.md (evaluation.ensure_unlocked).
 
 Plan (reports/checkpoints/phase5.md): scenes x 4 lens configs x 2 seeds x the methods of each mode.
-A mode's B joins the plan when it can run (untiled: its checkpoint exists; tiled: not wired yet).
+A mode's B joins the plan when it can run (its checkpoint exists; tiled B only with --tiled-b or TILED_B=1).
 Writes runs/phase5/<run_id>/{output.png, patches.npz, row.json, run.json} (run.json last: it marks the run done),
 runs/phase5/gt/<scene>_<config>/row.json (the reference row: Blender's GT through the same ruler),
 and rebuilds runs/phase5/results.csv: one row per run, all metrics and breakdowns.
 """
 import argparse
 import json
+import os
 import sys
 import time
 import traceback
@@ -102,13 +103,17 @@ def main(argv=None):
     parser.add_argument("--method", action="append", help="only these methods")
     parser.add_argument("--limit", type=int, help="stop after this many new runs")
     parser.add_argument("--steps", type=int, default=28)
+    parser.add_argument("--tiled-b", action="store_true", default=os.environ.get("TILED_B") == "1",
+                        help="also run the tiled B (its checkpoint must exist); off until the students decide "
+                        "that it enters the final test (or TILED_B=1)")
     args = parser.parse_args(argv)
 
     unlock = ev.ensure_unlocked(args.scene_root) if not args.dry_run else False
     scenes = list_scenes(args.scene_root, args.scene)
     if not scenes:
         sys.exit(f"no scenes (folders with meta.json) in {args.scene_root}")
-    b_ready = {"untiled": ev.B_CHECKPOINTS["untiled"].is_file(), "tiled": False}
+    b_ready = {"untiled": ev.B_CHECKPOINTS["untiled"].is_file(),
+               "tiled": args.tiled_b and ev.B_CHECKPOINTS["tiled"].is_file()}
     plan = [run for run in ev.make_plan(scenes, args.mode or tuple(ev.METHODS), b_available=b_ready)
             if not args.method or run["method"] in args.method]
 

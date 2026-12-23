@@ -726,6 +726,60 @@ Without tiles, then, the image adds almost nothing to the blur once D is known. 
 real, but nothing in a 256 px view of the image predicts them; the seed is the likeliest source. The first form's
 offline gain was most likely the shrinkage of a noisy regression, not knowledge of the image.
 
+### 5.6 The final test on held-out scenes (without tiles)
+
+*Draft written 23 December, before the tiled runs finish; numbers are final for the untiled mode.*
+
+**Setup.** Eight realistic scenes that no step of the work had seen, each rendered in Blender with four lens
+settings (focus 1.5 and 4 m, f/1.8 and f/2.8), and two BokehNet seeds each: 64 images per method. The protocol, the
+metrics and the success rule were written and committed before the test scenes were opened. The primary number
+is the median of |r − r\*| over the valid texture patches of an image, then the mean over seeds, lens settings
+and scenes, with a 95% bootstrap interval over the eight scenes. Applied to Blender's own picture, the same ruler
+reads 0.08 px, so the errors below are BokehNet's.
+
+| | Blur error, px [95% interval] | Change against none | Bias, px | LPIPS (objects) |
+| --- | --- | --- | --- | --- |
+| No correction | 2.28 [1.96, 2.60] | – | +2.50 | 0.096 |
+| Card-curve A | 1.61 [1.29, 1.93] | −30% [−39, −22] | +1.73 | 0.094 |
+| **Scene-curve A** | **0.89 [0.72, 1.09]** | **−61% [−67, −55]** | +0.51 | 0.097 |
+| B (first form) | 1.57 [1.09, 2.10] | −31% [−52, −4] | −1.04 | 0.132 |
+
+**The curve fitted on varied scenes holds up.** It removes 61% of the error on scenes it never saw, in every one
+of the eight scenes, and the interval excludes the 30% the proposal asked for. The card curve does about half as
+well. The gain is larger for the hard settings (focus 1.5 m: 3.62 to 1.19 px) than for the easy ones (4 m: 0.95 to
+0.60 px). Image quality does not move: LPIPS, SSIM and PSNR of the two A's equal those of no correction, within the
+spread between images (Figure 42).
+
+![Measured against wanted blur](figures/phase5_scatter.png)
+
+**Figure 42.** Measured against wanted blur for the valid patches of all 64 images per method. The dense column at
+about 26 px is the background photo, whose wanted blur is that of a point at infinity.
+
+**B does not carry over.** The network that won offline and lost in the validation loop loses again: its error is
+1.57 px against 0.89 px for the curve alone, it is worse than the curve in five of the eight scenes, it
+under-blurs (bias −1.04 px), and its images are further from Blender's (LPIPS 0.132 against 0.096). What it learned
+from the training scenes behaves like the shrinking of a noisy regression, not knowledge of the image.
+
+**What the test covers.** Two limits belong next to these numbers. First, 63% of the valid patches are the
+background photo, which has one wanted blur; on objects alone the result is the same (median error 2.29, 1.57, 1.04
+and 1.62 px for the four rows, so −55% for the scene-curve A). Second, near surfaces tilt in depth, so few of
+their patches pass the rule that wanted blur is nearly constant inside a patch: of about 370 valid patches per
+image, 23 lie in front of the focus, and the 30–56 px band holds one patch per image on average, in 6 of 64
+images. The test therefore speaks for wanted blur up to about 30 px, mostly behind the focus plane, and says nothing
+about the largest blurs.
+
+**Point lights.** Of the lights that the thin lens blurs to at least twice their sharp size, Blender's picture
+shows 97% as blurred discs by our measure, and BokehNet's output 20% without correction, 18% and 17% with the two
+curves, and 14% with B. About one light in five becomes a disc whatever the map says (Figure 43).
+
+![One scene](figures/phase5_once_untiled.png)
+
+**Figure 43.** One test scene, one lens setting: sharp input, Blender, and each method (top); the same image
+cropped on a close-up (middle); wanted blur, and the error per valid patch (bottom). The small bright lights of
+Blender's picture are gone in every output.
+
+*With tiles: the four methods that exist (no correction, card-curve A, anchor A, tile-aware A) are running on the same scenes; this section will be completed when they finish.*
+
 ## 6. Discussion
 
 **Obedience is more than a gain error.** We hoped for a smooth curve that only needed inverting. We found one, but
@@ -765,8 +819,8 @@ meant to do this, but its middle band has no data above D ≈ 20, exactly where 
 - **All data is synthetic.** BokehNet may behave differently on real photos.
 - **One seed per closed-loop run.** The run-to-run offsets may partly be seed effects, which we did not separate.
 - **The tiled corrections were developed and tested on the same 4 calibration scenes** of flat, textured planes.
-  The untiled scene-curve A was checked on separate validation scenes. None of the corrections has been evaluated
-  on the held-out test scenes.
+  The untiled scene-curve A was checked on separate validation scenes, and then on the eight held-out test scenes
+  (Section 5.6). The tiled corrections have not yet been evaluated there.
 - **Blur up to 56 px only.** All corrections are built and judged for D ≤ 33.
 - **The anchor size was chosen on one flat card at one D**, and windows smaller than 16 px were not tried.
 - **The ruler finds the best-fitting uniform disc.** If BokehNet's blur has another shape, r is an effective size.

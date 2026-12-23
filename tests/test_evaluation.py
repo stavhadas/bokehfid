@@ -75,9 +75,54 @@ def test_wrong_tiling_of_a_curve_is_refused(monkeypatch):
         ev.load_resources([{"mode": "untiled", "method": "A_card", "tiled": False}])
 
 
-def test_tiled_b_is_not_wired_yet():
-    with pytest.raises(NotImplementedError):
+def _fake_forward_module(monkeypatch, saved):
+    import sys
+    import types
+
+    module = types.ModuleType("bokehfid.forward_net")
+    module.load_checkpoint = lambda path: (object(), saved)
+    monkeypatch.setitem(sys.modules, "bokehfid.forward_net", module)
+
+
+def _tiled_b_saved(**changes):
+    card = ev.ResponseCurve.from_json(ev.CURVES[("tiled", "A_card")])
+    tile = ev.TileModel.from_json(ev.TILE_MODEL)
+    return {"tiled": True, "tile_model": tile.to_dict(), "curve": vars(card), "r_max": 56.0, "epoch": 7,
+            **changes}
+
+
+def test_tiled_b_is_loaded_and_run_through_the_inversion(monkeypatch):
+    _fake_forward_module(monkeypatch, _tiled_b_saved())
+    runs = [{"mode": "tiled", "method": "B", "tiled": True}]
+    res = ev.load_resources(runs)
+    assert res["b"]["tiled"][1]["epoch"] == 7 and res["tile_model"] is not None
+    seen = {}
+
+    def fake_inversion(model, r_star, aif, curve, r_max):
+        seen.update(curve=curve, r_max=r_max)
+        return np.zeros((4, 4), np.float32), {"rounds": 5, "settled": True, "at_cap": 0.0,
+                                              "A_info": {"settled": True}}
+
+    monkeypatch.setattr("bokehfid.correction.correct_B_forward", fake_inversion)
+    D, info = ev.build_map("tiled", "B", np.ones((4, 4)), np.zeros((4, 4, 3)), res)
+    assert D.shape == (4, 4) and info == {"b_epoch": 7, "rounds": 5, "settled": True, "at_cap": 0.0,
+                                          "A_settled": True}
+    assert seen["curve"] is res["curves"][("tiled", "A_card")] and seen["r_max"] == 56.0
+
+
+@pytest.mark.parametrize("changes, message", [({"tiled": False}, "untiled forward model"),
+                                              ({"tile_model": {"other": 1}}, "same g"),
+                                              ({"curve": {"other": 1}}, "same g")])
+def test_tiled_b_resting_on_another_g_is_refused(monkeypatch, changes, message):
+    _fake_forward_module(monkeypatch, _tiled_b_saved(**changes))
+    with pytest.raises(ValueError, match=message):
         ev.load_resources([{"mode": "tiled", "method": "B", "tiled": True}])
+
+
+def test_tiled_b_is_in_the_plan_only_when_asked_for():
+    asked = ev.make_plan(["s0"], b_available={"tiled": True})
+    assert any(r["mode"] == "tiled" and r["method"] == "B" for r in asked)
+    assert not any(r["mode"] == "tiled" and r["method"] == "B" for r in ev.make_plan(["s0"]))
 
 
 def test_reference_row_is_near_zero(scene):

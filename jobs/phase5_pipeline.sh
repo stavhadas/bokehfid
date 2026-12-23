@@ -15,6 +15,7 @@
 # run records the git commit.
 # Log: runs/phase5/pipeline_<mode>.log has the stage lines only. The scripts' own output (one line per run, with the
 # time left) is the job's log: runai-bgu logs <job name>. (runs/phase5/eval.log belongs to jobs/eval_phase5.sh, not this.)
+# TILED_B=1 adds the tiled B to the plan (only after the students decide that it enters the test).
 # SCENE (default cafe_table) is the scene of the check. WAIT_HOURS (default 16): how long summary waits.
 # DRY_RUN=1 prints the stages only.
 set -uo pipefail

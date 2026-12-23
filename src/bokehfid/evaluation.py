@@ -37,8 +37,10 @@ CURVES = {("untiled", "A_card"): RESPONSE / "response_texture_untiled_c.json",
           ("tiled", "A_tileaware"): RESPONSE / "response_texture_c.json"}
 TILE_MODEL = RESPONSE / "tile_model.json"
 # Untiled B (first form, a negative result) needs a trained checkpoint, and rests on the scene curve.
+# Tiled B is the forward model on the tile model (Phase 4, jobs/phase4_tiled_pipeline.sh); it joins the plan only
+# when asked for (evaluate.py --tiled-b or TILED_B=1), after the students decide that it enters the final test.
 B_CHECKPOINTS = {"untiled": REPO_ROOT / "runs" / "phase4" / "train" / "tv0_s0" / "best.pt",
-                 "tiled": None}  # tiled B: filled in when Phase 4 delivers it
+                 "tiled": REPO_ROOT / "runs" / "phase4" / "train" / "fwd_tiled_s0" / "best.pt"}
 
 
 # --- the lock ----------------------------------------------------------------------------------
@@ -114,16 +116,28 @@ def load_resources(plan_runs) -> dict:
         if run["method"] == "A_tileaware" and res["tile_model"] is None:
             res["tile_model"] = TileModel.from_json(TILE_MODEL)
         if run["method"] == "B" and run["mode"] not in res["b"]:
-            if run["mode"] != "untiled":
-                raise NotImplementedError("tiled B is added when Phase 4 delivers it")
-            from bokehfid.correction_net import load_checkpoint
+            if run["mode"] == "untiled":
+                from bokehfid.correction_net import load_checkpoint
 
-            model, saved = load_checkpoint(B_CHECKPOINTS["untiled"])
-            if saved["curve"] != vars(ResponseCurve.from_json(CURVES[("untiled", "A_scene")])):
-                raise ValueError("untiled B must rest on the scene curve (A_scene)")
-            res["b"]["untiled"] = (model, saved)
-            res["curves"].setdefault(("untiled", "A_scene"),
-                                     ResponseCurve.from_json(CURVES[("untiled", "A_scene")]))
+                model, saved = load_checkpoint(B_CHECKPOINTS["untiled"])
+                if saved["curve"] != vars(ResponseCurve.from_json(CURVES[("untiled", "A_scene")])):
+                    raise ValueError("untiled B must rest on the scene curve (A_scene)")
+                res["curves"].setdefault(("untiled", "A_scene"),
+                                         ResponseCurve.from_json(CURVES[("untiled", "A_scene")]))
+            else:
+                from bokehfid.forward_net import load_checkpoint
+
+                model, saved = load_checkpoint(B_CHECKPOINTS["tiled"])
+                tile_model = res["tile_model"] or TileModel.from_json(TILE_MODEL)
+                card = res["curves"].setdefault(("tiled", "A_card"),
+                                                ResponseCurve.from_json(CURVES[("tiled", "A_card")]))
+                if not saved["tiled"]:
+                    raise ValueError("the tiled B checkpoint is an untiled forward model")
+                if saved["tile_model"] != tile_model.to_dict() or saved["curve"] != vars(card):
+                    raise ValueError("tiled B must rest on the tile model and the tiled card curve "
+                                     "that A_tileaware uses (the same g)")
+                res["tile_model"] = tile_model
+            res["b"][run["mode"]] = (model, saved)
     return res
 
 
@@ -139,12 +153,21 @@ def build_map(mode: str, method: str, r_star, aif, res: dict):
     if method == "A_tileaware":
         D, info = correct_A_tile_aware(r_star, res["tile_model"], res["curves"][(mode, method)])
         return D, {key: value for key, value in info.items() if np.ndim(value) == 0}
-    if method == "B":
+    if method == "B" and mode == "untiled":
         from bokehfid.correction import correct_B
 
         model, saved = res["b"][mode]
         return correct_B(model, r_star, aif, res["curves"][("untiled", "A_scene")],
                          saved["r_max"]), {"b_epoch": saved["epoch"]}
+    if method == "B":  # tiled: the forward model, inverted; it starts from the tile-aware A
+        from bokehfid.correction import correct_B_forward
+
+        model, saved = res["b"][mode]
+        D, inversion = correct_B_forward(model, r_star, aif, res["curves"][("tiled", "A_card")],
+                                         saved["r_max"])
+        return D, {"b_epoch": saved["epoch"], "rounds": inversion["rounds"],
+                   "settled": bool(inversion["settled"]), "at_cap": float(inversion["at_cap"]),
+                   "A_settled": bool(inversion["A_info"]["settled"])}
     raise ValueError(f"unknown method {method!r} for mode {mode!r}")
 
 
