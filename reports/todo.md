@@ -336,12 +336,12 @@ Code written and tested on a CPU with made-up scenes: `src/bokehfid/metrics.py`,
   ```
 - [x] **Phase 5 results, both modes**: drafted by Claude in [phase5.md](checkpoints/phase5.md) ("Results") and in the paper (Section 5.6),
       table in [phase5_table.md](phase5_table.md).
-- [ ] **You, Phase 5 [You] steps:** read the two drafts and correct them (the one-scene figures, the answers to Step 5); write the
-      one-sentence conclusion and the reflection questions; go through the exit checklist. Look at `phase5_grid.png` (untiled; the tiled grid
+- [x] **Phase 5 [You] steps, drafted by Claude at the students' request (23 December):** the answers to Step 5, the one-sentence conclusion, the reflection
+      answers and the exit checklist are in [phase5.md](checkpoints/phase5.md). **You:** read them and change what you disagree with. Look at `phase5_grid.png` (untiled; the tiled grid
       is looked at, see phase5.md).
 - [ ] **Decide:** is the tiled finding (B helps the background, not the objects) enough as it stands, or do we want the loose-rule
       version (below) to see tilted near surfaces? Also whether to add B to the tiled one-scene figure (about 2 GPU-minutes).
-- [ ] **Checkpoint 5 and the Notion pages**, when you say "Checkpoint 5": real lens names, one patch per image in the 30-56 px band,
+- [x] **Checkpoint 5 and the Notion pages** (done 23 December: Phase 5, 6 and 7 pages and the main-page changelog): real lens names, one patch per image in the 30-56 px band,
       63% background patches, final run counts and times (about 16 GPU-hours for all of Phase 5).
 - [ ] **Optional, decide when reading the paper: a loose-rule version of the blur metric** (paper.md, Section 5.6 callout). Students decide:
       whether to do it, the one setting (proposed: D may vary 20% inside a patch and 25% in the blur's reach), the control

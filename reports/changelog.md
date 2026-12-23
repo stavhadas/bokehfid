@@ -36,7 +36,10 @@ Background: [paper.md](paper.md). Next jobs and their commands: [todo.md](todo.m
 - **Lights:** about one light in five becomes a disc in every method (GT 97%).
 - **Fix to the table:** the "vs none" interval is now a bootstrap of the change of the means (before, the mean of per-scene
   percentages, which two scenes with small baselines pulled up); untiled values moved by 1-2 points.
-- **For you:** read the drafts in phase5.md and the paper and correct them; one-sentence conclusion and reflection questions are yours.
+- **Checkpoint 5 (Notion):** the Phase 5, 6 and 7 pages and the main-page changelog are updated: real run times (about 16 GPU-hours), the findings, the
+  time of the locked test in Phase 6 (2-8 GPU-hours; untiled first), and how to frame the results in Phase 7.
+- **For you:** read the drafts in phase5.md and the paper and correct them. Claude also drafted the one-sentence conclusion, the reflection answers and the
+  exit checklist (phase5.md); change them if you see it differently.
 
 ## Tuesday, 22 December
 

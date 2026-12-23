@@ -231,6 +231,52 @@ measured for "none", depending on what else is in the tile.
 | 2. LPIPS not worse than none | **met**: 0.097 against 0.096 (object pixels) | **A: not met** (0.119-0.124 against 0.107); **B: met** (0.109, whole image 0.100 against 0.112) |
 | 3. B better than A | not met (negative result: 1.57 against 0.89 px) | **met against the tile-aware A** (-29% [-42, -15], all 8 scenes); not distinguishable from anchors |
 
-**The grid (`phase5_grid_tiled.png`; cafe_table, living_room_corner, workshop_bench; GT / none / tile-aware A / B; Claude's note).** At this size the three tiled outputs look alike, and a 1-3 px difference in blur is not visible by eye, so the numbers carry the result, not the pictures. What is visible: Blender's bright lights are discs, and in all three outputs they are small points or gone. (The untiled grid, `phase5_grid.png`, was not looked at.)
+**The grid (`phase5_grid_tiled.png`; cafe_table, living_room_corner, workshop_bench; GT / none / tile-aware A / B; Claude's note).** At this size the three tiled outputs look alike, and a 1-3 px difference in blur is not visible by eye, so the numbers carry the result, not the pictures. What is visible: Blender's bright lights are discs, and in all three outputs they are small points or gone. **The untiled grid (`phase5_grid.png`, the same three scenes, GT / none / scene-curve A / B).** Same reading at this size: "none" and the scene-curve A
+look like Blender's picture, and the lights are gone in all three outputs. B is the one that visibly differs: the cake top is sharper than
+Blender's, and the books in the living_room_corner close-up are blurrier than Blender's. That agrees with its larger spread between scenes and
+seeds (the means say it under-blurs, -1.04 px), and it is two crops, not a statistic.
 
-**Not done / still open for tiled:** B in the one-scene figure; a check whether tiled B's gain on the background rests on its training data (large surfaces and walls) or on the tile model; the students' check of the draft above.
+**Not done / still open for tiled:** B in the one-scene figure (a few GPU-minutes; `evaluate_once.py` draws B only untiled); a check whether tiled B's gain on
+the background rests on its training data (large surfaces and walls) or on the tile model.
+
+### Conclusion, reflection answers, exit checklist and Checkpoint 5 (Claude's draft, 23 December, written because the students asked Claude to do the [You] steps; they should read and change it)
+
+**The one-sentence conclusion.** On eight scenes it had never seen, BokehNet drew 2.5 px too much blur without tiles and 2.6 px too little with them; a curve fitted on varied scenes
+removes 61% of the untiled error (2.28 to 0.89 px) and nothing we added on top of it helped, while with tiles the best correction, a forward model on the tile model,
+removes 36% (3.54 to 2.25 px) mostly on the background photo, and no correction that only changes the map makes it draw a point light as a disc.
+
+**Reflection questions.**
+1. *If the improvement is real but small compared to the seed noise, how would you phrase the claim?* Give the size of the effect with its interval over scenes
+   and the seed spread next to it, and claim only what exceeds both. Here the untiled scene-curve A (-1.4 px, seed spread 0.03 px) and tiled B (-1.3 px, seed spread 0.12 px)
+   are well above the seed noise. The tiled A's (-0.4 to -1.0 px, seed spread 0.09-0.26 px, intervals across zero) are not, so we write "no clear improvement", not "a small improvement".
+2. *Which result would most change your mind about BokehNet's usefulness as a "physical" camera tool?* The one that already does: about one light in five becomes a disc
+   (Blender: 97%), whatever the map, so highlights, a large part of what makes bokeh look like bokeh, are outside what a map correction can do. Second, with tiles the same wanted
+   blur is drawn anywhere between about 10 and 35 px depending on the rest of the tile, so a "physical" use needs the untiled mode or a correction. What would change our mind the other way:
+   the same errors on real photographs (we tested only Blender scenes), or a correction that also fixes the lights.
+
+**Phase 5 exit checklist.**
+- [x] Protocol committed before unlocking (22 December, `reports/checkpoints/phase5.md` sections 1-6; the scripts refuse to open the test scenes otherwise).
+- [x] `blur_size_error` written, with tests; it reproduces the untiled numbers from the patch files, and Blender's own pictures read 0.08 px.
+- [x] One-scene figures inspected (untiled and tiled, 23 December).
+- [x] Full table and figures: `reports/phase5_table.md`, `phase5_scatter.png`, `phase5_breakdown.png`, `phase5_grid.png`, `phase5_grid_tiled.png`, `phase5_once_untiled.png`, `phase5_once_tiled.png`.
+- [x] Interpretation against the success criteria (above).
+- [x] `phase5.md` committed (`e43e12c`), and the Checkpoint 5 prompt run (23 December).
+
+**Checkpoint 5 report.**
+
+```txt
+RESULTS   reports/phase5_table.md (both modes, 8 scenes x 4 lenses x 2 seeds)
+- success criteria: 1 untiled met (-61%) / tiled not met (-10%, anchors -29%, intervals across 0)
+                    2 untiled met / tiled: A's not met on objects, B met
+                    3 untiled not met (B 1.57 against 0.89 px) / tiled met against the tile-aware A (-29% [-42, -15]), not distinguishable from anchors
+                    4 (the reference row) Blender's own pictures read 0.08 px
+- one-sentence conclusion: see above
+FIGURES   phase5_once_untiled.png, phase5_once_tiled.png, phase5_scatter.png, phase5_breakdown.png, phase5_grid.png, phase5_grid_tiled.png
+SURPRISES / OPEN QUESTIONS
+- the tiled corrections that passed on calibration scenes do not carry over to held-out scenes (anchor A -29%, tile-aware A -10%, intervals across 0)
+- tiled B's gain is on the background photo (-32%), not on objects (-6%); the background is 63% of the valid patches
+- the 30-56 px band holds about 1 patch per image (6 of 64 images) and the front of focus about 23 patches: both unreadable
+- plain tiled BokehNet under-blurs by 2.6 px and untiled over-blurs by 2.5 px on the same scenes; tiling costs 55% more error
+- the "vs none" interval was changed to a bootstrap of the change of the means (the first version was pulled up by two scenes with small baselines)
+- the optional loose-rule metric (paper Section 5.6 callout) is not run; it is the one thing that could fill the near-surface bands
+```
