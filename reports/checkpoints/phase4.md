@@ -6,10 +6,7 @@
 
 > **Range, 2026-12-22:** B trains and is judged on D ≤ 33 only (cameras 0–1). Larger D is the optional Phase 6.
 
-**Status (2026-12-22): untiled finished; tiled in progress.** Untiled: Steps 1–7 done, and B's second form (a forward model)
-tested too. Neither form beats the refitted A, so untiled Phase 5 uses the refitted A and B is reported as a negative result.
-"Structure or noise" for B's addition: Claude's draft answer (noise, for B's purposes) is in the Results table, written after the untiled final test. The reading of r − g(D) and the
-reflection questions are Claude's drafts, written at the students' request, for them to check. Tiled: 240 runs being collected for the forward model; the rest waits for the tiled A (Phase 3).
+**Status (2026-12-23): finished (Checkpoint 4 run).** Untiled: neither form of B beats the refitted A, so untiled Phase 5 uses the refitted A and B is a negative result. Tiled: B (a forward model on the tile-aware A, no refit) meets the Step 7 rule against the tile-aware A, but the plain map is better at 2-13 and 30-56 px (students: a result in itself). "Structure or noise" for B's addition: Claude's draft answer (noise, for B's purposes) is in the Results table. The reading of r - g(D) and the reflection questions are Claude's drafts for the students to check.
 
 | Step | Status |
 | --- | --- |
@@ -20,7 +17,7 @@ reflection questions are Claude's drafts, written at the students' request, for 
 | 5. Overfit test | **passed (2026-12-22)** after two failures: the network learned dots, then too slowly. Fixed by starting B equal to A, and 1000 epochs at lr 0.003 (see Results) |
 | 6. Train, choose λ | done (22 December): λ = 0, confirmed by the students; B beats A on validation in both ranges, by about 18%. What B adds (structure or noise) is left open until after Phase 5 |
 | 7. Closed-loop validation | **done (22 December): B does not meet the rule; the refitted A is better in every band** (see Step 7 below) |
-| B, second form (forward model) | untiled done (22 December): overfit passes, but trained it predicts the blur barely better than g and moves A's map by under 1%, so no closed loop. Tiled: data being collected |
+| B, second form (forward model) | untiled done (22 December): overfit passes, but trained it predicts the blur barely better than g and moves A's map by under 1%, so no closed loop. Tiled: done (23 December), see the Results table: meets the rule against the tile-aware A, loses to the plain map outside 13-30 px |
 
 ## Step 1: the learning setup
 
@@ -471,6 +468,10 @@ px, -4.1 at 30-56 px), the same direction as the first look at one scene.
 | B, second form: overfit test (4 runs, 1000 epochs, lr 0.003) | passed: error of r 0.09 / 0.07 / 0.12 px at 2-13 / 13-30 / 30-56 px (g alone 4.5 / 3.8 / 5.5) |
 | B, second form: validation error of the predicted blur, F / g (saved epoch 5 of 100) | weighted 1.63 / 1.68; plain 3.43 / 3.44 px; 2-13 px 0.98 / 1.16; 13-30 px 2.54 / 2.56; 30-56 px 4.99 / 4.93. Training error 1.56 → 1.52: not overfitting, little to learn |
 | B, second form: inversion on 3 validation runs | settles in 4-5 rounds, nothing at the cap; moves A's map by 0.04-0.12 D on average (under 1%). No closed loop (students' decision): it would give A again |
+| Tiled B (forward model on the tile model): overfit test, 3000 epochs (4 runs, lr 0.003) | **passed**: error of r 0.10 / 0.03 / 0.39 px at 2-13 / 13-30 / 30-56 px (tile model alone 2.45 / 6.73 / 3.84). At 1000 epochs it was 1.43 / 0.25 / 1.32: the earlier fail was too few epochs |
+| Tiled closed loop on validation (23 December; 36 runs, 10,657 valid patches; typical error in px, bias) | 2-13 px: none 1.04 (0.00), tile-aware A 2.97 (+2.97), **B 1.27 (+1.06)**; 13-30 px: none 2.48 (-0.37), A 2.96 (+2.65), **B 1.65 (+0.41)**; 30-56 px: none 2.80 (-0.92), A 9.45 (+9.43), **B 4.95 (+4.38)**; 56+ px (5 runs): none 5.32, A 24.40, B 10.10. **Step 7 rule against the tile-aware A: met** (error smaller at 13-30 and 30-56 px, bias not worse, 2-13 px within 0.3). B's typical error is below A's in 20 of 21 / 22 of 24 / 20 of 23 runs per band |
+| Tiled B against no correction ("none" = the plain map with NAIVE_UNITS, the collected run) | B beats none only at 13-30 px (1.65 against 2.48). At 2-13 px (1.27 against 1.04) and 30-56 px (4.95 against 2.80) the plain map is better. The tile-aware A over-blurs on these scenes (+2.65 px at 13-30, +9.43 at 30-56), so the rule's bar is low; B halves its error but keeps a bias of +4.4 px at 30-56 px. Students: this is also a result, not chased further (23 December) |
+| Tiled B: inversion in the loop | all 36 settle (30-32 rounds on the first two runs); about 13% of the pixels sit at the 25% cap. B moved A's map by 2.58 D inside the valid patches and by more than 1 on 59% of the rest (not judged by the loop). Direction: B asks for less D than A (mean -1.4 on a map with mean 8.4) |
 | Checkpoints (not in git: weights are never committed) | first B: `runs/phase4/train/tv0_s0/best.pt`; second form: `runs/phase4/train/fwd_s0/best.pt`; 7.5 MB each, on the cluster and on the laptop |
 
 ## Figures
@@ -487,7 +488,7 @@ px, -4.1 at 30-56 px), the same direction as the first look at one scene.
   big areas (down by 2 or more, the colour limit). Where A's map has small dents inside a flat patch (third sample, roof),
   B keeps part of them.
 
-## Checkpoint 4 report (untiled; tiled pending)
+## Checkpoint 4 report
 
 ```txt
 RESULTS
@@ -501,7 +502,10 @@ RESULTS
 - closed-loop val (typical |r - r*| px, 2-13 / 13-30 / 30-56), untiled: none 1.28 / 3.62 / 10.53;
   A (refit) 0.76 / 1.69 / 3.75; B 0.98 / 1.97 / 5.32. B fails the rule. Second form: not run, its map is
   within 1% of A's
-- closed-loop val, tiled: not yet; data for the forward model being collected, baseline A waits for Phase 3
+- closed-loop val, tiled (typical |r - r*| px, 2-13 / 13-30 / 30-56): none 1.04 / 2.48 / 2.80; tile-aware A
+  2.97 / 2.96 / 9.45; B (forward model on the tile model) 1.27 / 1.65 / 4.95. B meets the rule against the tile-aware A,
+  but is worse than no correction at 2-13 and 30-56 px (students: a result in itself)
+- tiled overfit test: passed at 3000 epochs (0.10 / 0.03 / 0.39 px); failed at 1000
 - runtime per BokehNet run now: 60 s untiled, about 125 s tiled (A100, with measuring)
 FIGURES   phase4_overfit_passed.png, phase4_overfit_maps.png, phase4_train_curves.png, phase4_val_samples.png,
           phase4_closed_loop.png
@@ -509,6 +513,9 @@ SURPRISES / OPEN QUESTIONS
 - B won offline (-18%) and lost in the loop. A forward model shows why: untiled, the image adds almost nothing
   to the blur once D is known; the inverse B's offline gain was most likely shrinkage of a noisy regression.
 - Untiled Phase 5: none, card-curve A, refitted A, and B (first form) reported as a negative result?
+- Tiled: B passes the rule only because the tile-aware A over-blurs on the varied scenes (+9.4 px at 30-56). Offline the
+  gain was mostly D and the tile, not the image (image blanked: 1.73 against 1.64), so B is largely a recalibration of
+  the tile model, and a refit of the tile model on these scenes was not tried (students' decision, not chased).
 ```
 
 ## What surprised us

@@ -1,6 +1,6 @@
 # Changelog for Thursday, 24 December
 
-*For project collaborators. Newest day first. Last update: Tuesday 22 December.*
+*For project collaborators. Newest day first. Last update: Wednesday 23 December.*
 
 ## Where we stand
 
@@ -10,7 +10,7 @@
   | --- | --- | --- |
   | Response curve | done: too little blur (about 1.7 px per unit of D up to 30) | done: too much (about 2.2 px per unit) |
   | Correction A | done: three versions on 4 scenes; none passes the rule; tile-aware A best at 13-30 px (6.58 → 2.85 px) and B's base | done: scene-curve A on 18 validation scenes, 30-56 px 10.9 → 3.75 px |
-  | Correction B | second form (forward model) built on the tile-aware A; 240 tiled runs being collected | first form: better offline, worse than A in the loop; second form: nothing to learn beyond the curve. Keeps A |
+  | Correction B | second form (forward model) on the tile-aware A: meets the rule against it (13-30 px 2.96 → 1.65), but is worse than no correction at 2-13 and 30-56 px | first form: better offline, worse than A in the loop; second form: nothing to learn beyond the curve. Keeps A |
 
 - **The two modes fail differently.** Tiled: the blur is right only if the same tile also holds something sharp.
   Untiled: about 1 px off on the calibration scenes, but 17 to 27% too much blur on the 120 training scenes.
@@ -36,6 +36,16 @@ Background: [paper.md](paper.md). Next jobs and their commands: [todo.md](todo.m
 - **Protocol draft:** [phase5.md](checkpoints/phase5.md), with the students' answers of today (Phase 4 validity rules, background both
   ways, anchors in the anchor A only, the four lenses f{1.5, 4} m × N{1.8, 2.8}). Three items are still open.
 - **Tests:** made-up scenes on a CPU. The LPIPS tests are skipped on the laptop (no torch there). The GPU scripts have not run.
+
+### Result: tiled closed loop (23 December, Phase 4 Step 7, tiled)
+
+- **The tiled B meets the rule against the tile-aware A** on the 36 validation runs: typical error 2.96 → 1.65 px at 13-30 px
+  and 9.45 → 4.95 px at 30-56 px, bias no worse; at 2-13 px 2.97 → 1.27 px. B is better in about 90% of the runs.
+- **But the plain map is better than B** at 2-13 px (1.04 against 1.27) and at 30-56 px (2.80 against 4.95); B wins only at
+  13-30 px (1.65 against 2.48). The tile-aware A over-blurs on these scenes (bias +9.4 px at 30-56), so beating it is easy.
+- **Overfit test passed** with 3000 epochs (0.10 / 0.03 / 0.39 px); the fail at 1000 epochs was too few epochs.
+- **Students' reading:** this is a result in itself; not investigated further. The offline gain was mostly D and the tile, so
+  B is largely a recalibration of the tile model, not use of image content.
 
 ### Result: the tiled forward model beats the tile model offline (23 December)
 

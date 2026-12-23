@@ -26,7 +26,7 @@ curve fitted on varied training scenes cuts the typical error at 30–56 px of w
 18 scenes it never saw. A small network that also sees the image predicts the requested map 18% better offline,
 but loses to the curve in the closed loop, and a second network that models BokehNet in the forward direction
 finds almost nothing to learn beyond the curve. Without tiles, once the map is known, the image adds almost
-nothing to the blur. Point lights are never turned into discs, whatever the map asks.
+nothing to the blur. With tiles, a forward model built on the tile model meets our rule against the tile-aware correction on validation scenes (typical error at 13–30 px from 2.96 to 1.65 px), but it is mostly a recalibration of the tile model, and the plain map is still better at 2–13 and 30–56 px. Point lights are never turned into discs, whatever the map asks.
 
 ## 1. Introduction
 
@@ -726,6 +726,29 @@ Without tiles, then, the image adds almost nothing to the blur once D is known. 
 real, but nothing in a 256 px view of the image predicts them; the seed is the likeliest source. The first form's
 offline gain was most likely the shrinkage of a noisy regression, not knowledge of the image.
 
+#### Correction B with tiles
+
+We repeated the forward model for the tiled mode on 240 tiled runs (204 train, 36 validation). Its baseline is the tile
+model of Section 5.4, fitted on the calibration scenes and not refitted; the network adds a smooth correction to it and takes the
+tile's lowest D as an extra input. At use time the same inversion starts from the tile-aware A. A memorising test on 4 runs passed
+after 3000 epochs (error of r 0.10, 0.03 and 0.39 px in the three bands). On the validation runs the network predicts the
+measured blur 28% better than the tile model alone (weighted error 1.64 against 2.30), far more than without tiles. Most of this is
+not the image: with the image blanked the network still reaches 1.73, and a plain ×1.09 rescaling of the tile model reaches 2.08.
+
+In the closed loop, on the 36 validation runs and 10,657 patches valid for every method:
+
+| Typical error (bias), px | none | tile-aware A | B |
+| --- | --- | --- | --- |
+| 2–13 px | 1.04 (0.00) | 2.97 (+2.97) | 1.27 (+1.06) |
+| 13–30 px | 2.48 (−0.37) | 2.96 (+2.65) | **1.65** (+0.41) |
+| 30–56 px | 2.80 (−0.92) | 9.45 (+9.43) | 4.95 (+4.38) |
+
+B meets the rule we fixed beforehand against the tile-aware A (smaller error at 13–30 and 30–56 px, bias not worse), and has the
+smaller typical error in 20 of 21, 22 of 24 and 20 of 23 runs per band. But the tile-aware A over-blurs on these varied scenes, so the bar
+is low, and the plain map is better than B at 2–13 and 30–56 px; B wins only at 13–30 px. B also keeps a bias of +4.4 px at
+30–56 px. In short, B repairs much of what the tile model gets wrong on new scenes, largely as a recalibration, and does not make the
+tiled mode better than using the map as it is outside the middle band.
+
 ### 5.6 The final test on held-out scenes (without tiles)
 
 *Draft written 23 December, before the tiled runs finish; numbers are final for the untiled mode.*
@@ -806,7 +829,7 @@ several effects do not fit it:
 | Too much blur on varied scenes (untiled) | mostly, if the curve is fitted on varied scenes | no: both forms of B found nothing beyond the curve |
 | Offsets between textures and runs | no | no: not predictable from the image |
 | Dead zone (mostly gone without tiles) | no | not tested |
-| Tiling | not alone; anchors or a model of the tiles fix the stuck planes, but overshoot at large blur | not tested |
+| Tiling | not alone; anchors or a model of the tiles fix the stuck planes, but overshoot at large blur | partly: B halves the tile model's error on new scenes, mostly by recalibrating it, and stays behind the plain map at 2–13 and 30–56 px |
 | Point lights | no | no map we tried makes a disc |
 
 **A controlled test can miss how a model behaves in use.** Our tiled curve looked reliable on probe maps and
@@ -836,6 +859,7 @@ meant to do this, but its middle band has no data above D ≈ 20, exactly where 
 - **The tiled corrections were developed and tested on the same 4 calibration scenes** of flat, textured planes.
   The untiled scene-curve A was checked on separate validation scenes, and then on the eight held-out test scenes
   (Section 5.6). The tiled corrections have not yet been evaluated there.
+- **The tiled B was not compared with a refitted tile model.** Most of its offline gain comes from D and the tile, not the image, so how much of it a plain refit of the tile model on varied scenes would give is unknown.
 - **Blur up to 56 px only.** All corrections are built and judged for D ≤ 33. On the test scenes only blur up to about 30 px, mostly behind
   the focus plane, has enough valid patches (Section 5.6; a loose-rule check is proposed there).
 - **The anchor size was chosen on one flat card at one D**, and windows smaller than 16 px were not tried.
@@ -854,8 +878,7 @@ yet avoids overshooting regions that BokehNet already blurs correctly. Point lig
 changes the map.
 
 **Future work.** Evaluate the chosen corrections on the held-out realistic test scenes, with image quality scores
-(LPIPS, SSIM, PSNR) next to the blur error. Train a forward-model B for the tiled mode, where, unlike untiled, there
-is a known effect beyond the curve to learn, with the tile's lowest D as an extra input. Extend the corrections to
+(LPIPS, SSIM, PSNR) next to the blur error. Refit the tile model on varied scenes, which would show how much of the tiled B's gain is recalibration, and test the tiled B on the held-out scenes. Extend the corrections to
 stronger lenses and blurs above 56 px.
 
 ## References
