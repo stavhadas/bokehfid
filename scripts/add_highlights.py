@@ -4,6 +4,9 @@ The first full evaluation looked for ``spheres`` in the test scenes' meta.json; 
 every run's output.png (and Blender's GT for the reference rows), measures the lights as evaluation.lights_row does, writes
 them into the run's row.json and rebuilds results.csv. Safe to run twice (runs that have the columns are skipped).
     UNLOCK_TEST=True python scripts/add_highlights.py
+Safe to run while evaluate.py is still running another mode: --mode untiled touches only that mode's finished runs, every
+row.json is replaced atomically (a reader never sees half a file), and --no-csv leaves results.csv to the running job, which
+rebuilds it after every run.
 """
 import argparse
 import json
@@ -20,16 +23,30 @@ from bokehfid.maps import load_scene  # noqa: E402
 from evaluate import rebuild_csv  # noqa: E402
 
 
+def write_atomic(path: Path, data: dict):
+    """Write a JSON file so that a reader sees the old file or the new one, never half of it."""
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(data, indent=1, default=float), encoding="utf-8")
+    tmp.replace(path)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", type=Path, default=REPO_ROOT / "runs" / "phase5")
+    parser.add_argument("--mode", choices=["untiled", "tiled", "gt"], action="append",
+                        help="only these (default: all; 'gt' = the reference rows)")
+    parser.add_argument("--no-csv", action="store_true", help="do not rebuild results.csv")
     parser.add_argument("--scene-root", type=Path, default=REPO_ROOT / "data" / "scenes" / "test")
     args = parser.parse_args(argv)
     unlock = ev.ensure_unlocked(args.scene_root)
 
     rows = sorted(args.out.glob("*/row.json")) + sorted(args.out.glob("gt/*/row.json"))
-    todo = [path for path in rows if "lights_total" not in json.loads(path.read_text(encoding="utf-8"))]
-    print(f"{len(rows)} rows, {len(todo)} without highlight columns", flush=True)
+    todo = []
+    for path in rows:
+        row = json.loads(path.read_text(encoding="utf-8"))
+        if "lights_total" not in row and (not args.mode or row["mode"] in args.mode):
+            todo.append(path)
+    print(f"{len(rows)} rows, {len(todo)} to fill in", flush=True)
     scenes = {}
     added = 0
     for path in todo:
@@ -44,9 +61,10 @@ def main(argv=None):
             out_lin = srgb_to_linear(load_image_float(path.parent / "output.png"))
         extra = ev.lights_row(out_lin, scene, config)
         if extra:
-            path.write_text(json.dumps({**row, **extra}, indent=1, default=float), encoding="utf-8")
+            write_atomic(path, {**row, **extra})
             added += 1
-    print(f"added to {added} rows; {rebuild_csv(args.out)} rows in results.csv")
+    print(f"added to {added} rows"
+          + ("" if args.no_csv else f"; {rebuild_csv(args.out)} rows in results.csv"))
 
 
 if __name__ == "__main__":

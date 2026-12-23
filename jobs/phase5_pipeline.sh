@@ -13,7 +13,8 @@
 # The test scenes open only with UNLOCK_TEST=True (set here) and a committed, unchanged
 # reports/checkpoints/phase5.md; the scripts refuse otherwise. Do not push code while the jobs run: every
 # run records the git commit.
-# Log: runs/phase5/pipeline_<mode>.log (the scripts' own output is in runs/phase5/eval.log).
+# Log: runs/phase5/pipeline_<mode>.log has the stage lines only. The scripts' own output (one line per run, with the
+# time left) is the job's log: runai-bgu logs <job name>. (runs/phase5/eval.log belongs to jobs/eval_phase5.sh, not this.)
 # SCENE (default cafe_table) is the scene of the check. WAIT_HOURS (default 16): how long summary waits.
 # DRY_RUN=1 prints the stages only.
 set -uo pipefail
