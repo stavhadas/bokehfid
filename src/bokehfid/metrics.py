@@ -129,13 +129,18 @@ def flatten(result: dict, prefix: str = "") -> dict:
 
 # --- highlight discs ---------------------------------------------------------------------------
 
+def lights_of(meta: dict) -> list[dict]:
+    """The emissive lights of a scene's meta.json: ``spheres`` (calibration point scenes) or ``lights`` (test scenes)."""
+    return meta.get("spheres") or meta.get("lights") or []
+
+
 def highlight_disc_errors(out_lin, meta: dict, config: dict, window_px: int = HIGHLIGHT_WINDOW_PX
                           ) -> list[dict]:
     """One row per emissive light: did it become a disc of the size a thin lens gives?
 
     Args:
         out_lin: output image, linear light.
-        meta: the scene's meta.json (``camera``, ``spheres`` with ``id``, ``center_px``,
+        meta: the scene's meta.json (``camera``, ``spheres`` or ``lights`` with ``id``, ``center_px``,
             ``depth_m`` and ``diameter_px``, the light's size in the sharp image).
         config: {"focus_m", "N"}.
 
@@ -149,7 +154,7 @@ def highlight_disc_errors(out_lin, meta: dict, config: dict, window_px: int = HI
     cam = meta["camera"]
     camera = Camera(cam["f_mm"], cam["sensor_mm"], cam["width_px"], cam["height_px"])
     rows = []
-    for sphere in meta["spheres"]:
+    for sphere in lights_of(meta):
         coc = float(coc_diameter_px(sphere["depth_m"], config["focus_m"], config["N"], camera))
         expected = math.hypot(coc, sphere["diameter_px"])
         try:

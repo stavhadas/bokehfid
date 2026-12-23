@@ -159,3 +159,12 @@ def test_image_metrics_psnr_of_a_constant_shift():
     gt = np.full((64, 64, 3), 0.5)
     result = metrics.image_metrics(gt + 0.1, gt)
     assert result["psnr"] == pytest.approx(20.0, abs=0.01)
+
+
+def test_test_scenes_call_their_lights_lights():
+    renamed = {**META, "lights": META["spheres"]}
+    del renamed["spheres"]
+    assert metrics.lights_of(renamed) == META["spheres"]
+    rows = metrics.highlight_disc_errors(_lights(50.0), renamed, CONFIG)
+    assert [row["id"] for row in rows] == [0, 1, 2] and rows[0]["blurred"]
+    assert metrics.lights_of({"camera": {}}) == []

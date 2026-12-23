@@ -129,8 +129,8 @@ runai-bgu submit python -n <job-name> -c 8 -m 64Gi -g 1 --conda bokehfid --backo
   scp -r stavhad@bhn20:bokehfid/runs/phase4/val_loop runs/phase4/
   python scripts/analyze_b_loop.py
   ```
-- [ ] **You, after Phase 5:** write in `phase4.md` (Step 6) whether what B adds is structured or noise. Left open on purpose until
-      the final test shows whether B's gain holds.
+- [x] **You, after Phase 5:** write in `phase4.md` (Step 6) whether what B adds is structured or noise. Claude's draft is in `phase4.md`
+      (Results table), written 23 December after the untiled final test: noise, for B's purposes. Check it.
 
 ## 3. Tiled
 

@@ -159,16 +159,20 @@ def target(scene: dict, config: dict) -> np.ndarray:
     return physical_r_star(scene["depth_planar"], config["focus_m"], config["N"], scene["cam"])
 
 
+def lights_row(out_lin, scene: dict, config: dict) -> dict:
+    """lights_total / lights_should_blur / lights_blurred / lights_share_blurred (empty if no lights)."""
+    if not metrics.lights_of(scene["meta"]):
+        return {}
+    lights = metrics.highlight_disc_errors(out_lin, scene["meta"], config)
+    return {"lights_total": len(lights), "lights_should_blur": sum(l["should_blur"] for l in lights),
+            "lights_blurred": sum(l["blurred"] for l in lights),
+            "lights_share_blurred": metrics.share_blurred(lights)}
+
+
 def _blur_and_lights(out_lin, scene, config, r_star) -> tuple[dict, dict]:
     result = metrics.blur_size_error(out_lin, scene["aif_lin"], r_star, scene["depth_planar"],
                                      config["focus_m"])
-    row = metrics.flatten(result)
-    if scene["meta"].get("spheres"):
-        lights = metrics.highlight_disc_errors(out_lin, scene["meta"], config)
-        row.update(lights_total=len(lights), lights_should_blur=sum(l["should_blur"] for l in lights),
-                   lights_blurred=sum(l["blurred"] for l in lights),
-                   lights_share_blurred=metrics.share_blurred(lights))
-    return row, result
+    return {**metrics.flatten(result), **lights_row(out_lin, scene, config)}, result
 
 
 def evaluate_output(out_srgb, scene: dict, config: dict, image_fn=None) -> tuple[dict, dict]:

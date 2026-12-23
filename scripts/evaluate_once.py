@@ -78,7 +78,7 @@ def main(argv=None):
               f"{info['seconds']:.0f} s", flush=True)
 
     # Insets: up to two lights (the most blurred ones that should blur), and one textured region.
-    lights = sorted((s for s in scene["meta"].get("spheres", [])),
+    lights = sorted(ev.metrics.lights_of(scene["meta"]),
                     key=lambda s: -ev.metrics.coc_diameter_px(s["depth_m"], config["focus_m"], config["N"],
                                                               scene["cam"]))[:2]
     table = results["GT"]["patches"]

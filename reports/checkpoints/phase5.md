@@ -89,4 +89,57 @@ Uncertainty: 95% bootstrap CI over the 8 scenes. With 8 scenes a believable clai
 
 ## Results
 
-Not run yet.
+### Untiled (22-23 December; Claude's draft for the students to check; tiled is still running)
+
+Source: `runs/phase5/results.csv` (256 untiled runs: 8 scenes × 4 lenses × 2 seeds × 4 methods, plus 32 reference rows),
+table `runs/phase5/phase5_table.md`. One-scene figure (`cafe_table`, f1.5 N1.8, seed 0): `reports/figures/phase5_once_untiled.png`.
+
+| method | blur error px [95% CI over scenes] | vs none | bias px | LPIPS obj / whole | PSNR obj / whole |
+| --- | --- | --- | --- | --- | --- |
+| none | 2.28 [1.94, 2.60] | - | +2.50 | 0.096 / 0.090 | 32.1 / 31.1 |
+| A, card curve | 1.61 [1.29, 1.93] | -30% [-39, -22] | +1.73 | 0.094 / 0.086 | 32.2 / 31.2 |
+| **A, scene curve** | **0.89 [0.71, 1.08]** | **-61% [-67, -55]** | +0.51 | 0.097 / 0.086 | 32.4 / 31.4 |
+| B (first form) | 1.57 [1.07, 2.08] | -31% [-52, -5] | -1.04 | 0.132 / 0.111 | 31.8 / 30.9 |
+| Blender GT (the ruler's floor) | 0.08 | | | | |
+
+By band of wanted blur (median |r - r*|, px; how many images have a patch there is in "What the numbers cover"):
+2-13 px: none 1.24, scene-A 0.61; 13-30 px: 3.05, 1.54. Behind the focus: 2.32 / 0.89; in front: 1.96 / 1.33.
+Per lens: f 1.5 m 3.62 / 1.19 (none / scene-A), f 4.0 m 0.95 / 0.60; N 1.8 3.06 / 1.12, N 2.8 1.51 / 0.66.
+
+**What the numbers cover (read before quoting any of them).**
+- Of about 370 valid patches per image, **23 are in front of the focus and 349 behind**. Near surfaces tilt in depth, so their patches fail
+  the "D nearly constant" rule. The result is a statement about the blur **behind the focus plane**; the front-of-focus check
+  the tiled analysis asked for is almost empty.
+- The **30-56 px band has 1 patch per image on average, and any patch in only 6 of 64 images** (10 or more in 2). Its row
+  (scene-A 2.48 against card-A 1.89) is **not evidence of anything** and must not be quoted. The test covers wanted blur up to
+  about 30 px in practice.
+- **Highlights are not reported.** The code looks for a `spheres` list in the test scenes' `meta.json` and found none (apparently under another name), so no light was measured
+  (the figure shows no light insets, though the GT clearly has blurred lights). To fix before the highlight row can be written.
+- The 32 reference rows say the ruler reads Blender's own blur to 0.08 px here, so the errors above are BokehNet's, not the ruler's.
+
+**The one-scene figure (Claude's two sentences, for the students to replace if they see it differently).** In the cake close-up
+the scene-curve A looks closest to Blender's blur, with "none" and the card-curve A visibly softer, and B looks about as soft as the
+card-curve A; the numbers agree (2.48 px for the scene-curve A against 7.09 for none, 5.68 for the card-curve A and 5.00 for B on this image),
+while LPIPS hardly separates the methods (0.135 to 0.173). What the numbers cannot show is that in Blender's image the small
+lights are bright discs, and in every BokehNet output they are gone, so highlights need their own row.
+
+**Answers to Step 5 (untiled only).**
+1. **Did A reduce the error, with CIs, and did it reach 30%?** Yes. The scene-curve A cuts the median blur error by 61% (CI -67 to -55%, over 8 scenes),
+   well past the 30% mark. The card-curve A is at -30% (CI -39 to -22%): on the line, not clearly over it. It is better than none in every one of the 8 scenes.
+2. **Did B beat A?** No. B (1.57 px) is worse than the scene-curve A (0.89 px) overall, and in 5 of 8 scenes (it is better in desk_with_lamp,
+   kitchen_counter and living_room_corner). Its bias is -1.04 px: it under-blurs, as in the validation loop. Its LPIPS is worse than none (0.132 against 0.096). The
+   negative result of Phase 4 holds on scenes it never saw. B's seed-to-seed spread is also larger (0.08 against 0.03 px).
+3. **Closest to GT, and the advice to a user:** in untiled mode, the scene-curve A (0.89 px, the GT floor is 0.08). The advice depends on the tiled result.
+4. **Image similarity:** nothing got worse for the two A's (LPIPS 0.094 and 0.097 against 0.096 object-only; PSNR up by 0.1-0.3 dB). B is worse on all three.
+   Blur size improved by 61% while LPIPS did not move: the corrections change how much a region is blurred by a pixel or two, and LPIPS at this
+   level mostly sees the shared sharpness of the scene.
+5. **How close to GT:** 0.89 px against 0.08 px for GT: 61% of "none"'s error is gone, and about 0.8 px remains.
+6. **Honest one sentence (untiled):** untiled BokehNet draws about 2.5 px too much blur, and a curve fitted on varied scenes removes
+   most of it (2.28 to 0.89 px, -61%, in 8 scenes it never saw), while a content-aware B adds nothing over that curve.
+
+**Not done / still open for untiled:** the highlight row; the front-of-focus and 30-56 px bands (too few patches to judge); the scatter figure
+(needs `patches.npz` from the cluster); the students' own two sentences on the one-scene figure.
+
+### Tiled
+
+Not run yet (the first job failed in the queue; resubmitted).
