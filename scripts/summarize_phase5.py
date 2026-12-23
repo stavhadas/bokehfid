@@ -29,7 +29,9 @@ sys.path.insert(0, str(REPO_ROOT / "src"))
 
 # One colour per method, the same in every figure (fixed order, never cycled; 'none' is the grey baseline).
 COLORS = {"none": "#8c8c8c", "A_card": "#257de0", "A_scene": "#f47230", "A_anchor": "#00b894",
-          "A_tileaware": "#f47230", "B": "#f2a600", "GT": "#191919"}
+          "A_tileaware": "#f2a600", "B": "#6a4ce2", "GT": "#191919"}
+LABELS = {"none": "no correction", "A_card": "card-curve A", "A_scene": "scene-curve A", "A_anchor": "anchor A",
+          "A_tileaware": "tile-aware A", "B": "B", "GT": "Blender"}  # the paper's names
 TEXT, MUTED = "#191919", "#666666"
 BOOTSTRAP = 2000
 
@@ -186,7 +188,7 @@ def breakdown_figure(df: pd.DataFrame, path: Path):
             part = df[(df["mode"] == mode) & (df.method == method)]
             values = [per_scene(part, c).mean(axis=1).mean() if c in part else np.nan for c, _ in groups]
             x = np.arange(len(groups)) + (i - (len(methods) - 1) / 2) * width
-            ax.bar(x, values, width * 0.9, color=COLORS[method], label=method)
+            ax.bar(x, values, width * 0.9, color=COLORS[method], label=LABELS[method])
         ax.set_xticks(range(len(groups)), [label for _, label in groups], fontsize=9)
         ax.set_title(f"{mode}", loc="left", fontsize=11, color=TEXT)
         ax.set_ylabel("median |r - r*| (px)", color=MUTED)
@@ -219,7 +221,7 @@ def scatter_figure(out: Path, df: pd.DataFrame, path: Path):
                 ax.hexbin(x, y, gridsize=40, extent=(0, 60, 0, 60), mincnt=1, cmap="Blues", bins="log")
             ax.plot([0, 60], [0, 60], "--", color=MUTED, linewidth=1)
             ax.set_xlim(0, 60); ax.set_ylim(0, 60)
-            ax.set_title(f"{mode}: {method}", loc="left", fontsize=10, color=TEXT)
+            ax.set_title(f"{mode}: {LABELS[method]}", loc="left", fontsize=10, color=TEXT)
             ax.set_xlabel("wanted r* (px)", color=MUTED, fontsize=9)
             ax.set_ylabel("measured r (px)", color=MUTED, fontsize=9)
             style(ax)
@@ -257,7 +259,7 @@ def grid_figure(out: Path, root: Path, df: pd.DataFrame, mode: str, path: Path, 
         y0, x0 = int(np.clip(y - 96, 0, 1024 - 192)), int(np.clip(x - 96, 0, 1024 - 192))
         for j, (label, image) in enumerate(images.items()):
             axes[2 * k][j].imshow(image); axes[2 * k + 1][j].imshow(image[y0:y0 + 192, x0:x0 + 192])
-            axes[2 * k][j].set_title(f"{name}  {label}", fontsize=8, color=TEXT)
+            axes[2 * k][j].set_title(f"{name}  {LABELS[label]}", fontsize=8, color=TEXT)
             for r in (0, 1):
                 axes[2 * k + r][j].axis("off")
     fig.tight_layout()
