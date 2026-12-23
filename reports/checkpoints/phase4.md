@@ -388,6 +388,21 @@ version (a weighted average over the trial blurs) would be needed. The cheap mid
 small network learns BokehNet-plus-ruler as a differentiable stand-in, and the correction is found through it. That only
 works if the stand-in is accurate, which here it is no more than the curve itself.
 
+**Result, tiled forward model, offline (23 December; `fwd_tiled_s0`, 204 train / 36 validation tiled runs, built on Phase 3's
+tile model, no refit).** Validation error of the predicted blur r, network / tile model alone (saved epoch 43 of 100):
+weighted 1.643 / 2.296 (-28%); plain 2.86 / 3.89 px; 2-13 px 1.54 / 2.17; 13-30 px 2.10 / 3.21; 30-56 px 4.37 / 5.42.
+Unlike untiled (3%), the gain is clear. The tile model alone is biased low (-3.05 px on the validation runs; -2.8 at 13-30
+px, -4.1 at 30-56 px), the same direction as the first look at one scene.
+- **Two controls (laptop, validation pixels):** (1) rescaling the tile model by a single factor fitted on the train runs (x1.09):
+  weighted 2.078, so the network is 21% better than a plain recalibration. (2) The trained network with the image blanked (it
+  still sees D and the tile): 1.734, against 1.643 with the image. **Most of the gain comes from D and the tile, not the image
+  (about 5%).** A reading, not a proof: much of it may be what a refit of the tile model on the training scenes would also
+  give (the students chose to keep Phase 3's model as it was fitted). So if the tiled B wins the loop, "B uses image content"
+  is not what the result says.
+- **Overfit test (4 runs, 1000 epochs, lr 0.003): the rule is NOT met in two bands** (error of r 1.43 px at 2-13 px, 0.25 at
+  13-30, 1.32 at 30-56; tile model alone 2.45 / 6.73 / 3.84) and the curve was still falling (plain error 1.07 at epoch 600, 0.96
+  at 1000). Not a sign of a bug, but the criterion fixed beforehand is not passed. Rerun with 3000 epochs, no other change.
+
 ## Decisions we made
 
 - 2026-12-22: **no untiled closed loop for the forward model.** It moves A's map by under 1%, so the loop would give A

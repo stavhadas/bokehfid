@@ -37,7 +37,16 @@ Background: [paper.md](paper.md). Next jobs and their commands: [todo.md](todo.m
   ways, anchors in the anchor A only, the four lenses f{1.5, 4} m × N{1.8, 2.8}). Three items are still open.
 - **Tests:** made-up scenes on a CPU. The LPIPS tests are skipped on the laptop (no torch there). The GPU scripts have not run.
 
-### Tiled B: built on Phase 3's tile-aware A (code ready, nothing run yet)
+### Result: the tiled forward model beats the tile model offline (23 December)
+
+- **Validation, error of the predicted blur, network / tile model alone:** weighted 1.64 / 2.30 (-28%); at 13-30 px 2.10 / 3.21
+  px. Untiled the same model was 3% better; tiled it is clearly better.
+- **Mostly D and the tile, not the image:** with the image blanked the network is still at 1.73 (image: about 5%); a plain
+  rescaling of the tile model gets 2.08. Part of the gain is likely what a refit of the tile model would also give.
+- **Overfit test: rule not met** (1.43 and 1.32 px in two bands, still falling at 1000 epochs); rerun with 3000 epochs.
+- **Pipeline** stopped before the loops produced anything; the loops are submitted by hand (todo.md).
+
+### Tiled B: built on Phase 3's tile-aware A (code ready)
 
 - **Decided (students):** the tiled B starts from the tile-aware A with the tile model fitted in Phase 3 (section 5.4 of the
   paper), no refit. That also settles the anchor question: no anchors, because the tile-aware A has none.
