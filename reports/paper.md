@@ -28,6 +28,13 @@ but loses to the curve in the closed loop, and a second network that models Boke
 finds almost nothing to learn beyond the curve. Without tiles, once the map is known, the image adds almost
 nothing to the blur. With tiles, a forward model built on the tile model meets our rule against the tile-aware correction on validation scenes (typical error at 13–30 px from 2.96 to 1.65 px), but it is mostly a recalibration of the tile model, and the plain map is still better at 2–13 and 30–56 px. Point lights are never turned into discs, whatever the map asks.
 
+We then tested the corrections once, on eight realistic scenes that stayed locked until the end. Without tiles, the
+curve fitted on varied scenes removes 61% of the blur error (2.28 to 0.89 px, interval −68 to −54%), and the network
+that sees the image does not beat it. With tiles the plain model is worse (3.54 px), the three corrections built on the
+tile rule improve it by 10 to 29% with intervals that include zero, and only the forward model B is clearly better
+than doing nothing (−36%, 2.25 px); on object pixels alone it is not (−6%), so its gain is mostly on the background
+photo. In every case about one point light in five is drawn as a disc, against 97% in Blender's picture.
+
 ## 1. Introduction
 
 Ask BokehNet for a blur circle 23 px wide, and you may get 3 px (Figure 1).
@@ -749,12 +756,13 @@ is low, and the plain map is better than B at 2–13 and 30–56 px; B wins only
 30–56 px. In short, B repairs much of what the tile model gets wrong on new scenes, largely as a recalibration, and does not make the
 tiled mode better than using the map as it is outside the middle band.
 
-### 5.6 The final test on held-out scenes (without tiles)
+### 5.6 The final test on held-out scenes
 
-*Draft written 23 December, before the tiled runs finish; numbers are final for the untiled mode.*
+*Draft written 23 December; numbers are final for both modes. The untiled results come first, the tiled ones after Figure 43.*
 
 **Setup.** Eight realistic scenes that no step of the work had seen, each rendered in Blender with four lens
-settings (focus 1.5 and 4 m, f/1.8 and f/2.8), and two BokehNet seeds each: 64 images per method. The protocol, the
+settings (focus 1.5 and 4 m, f/1.8 and f/2.8), and two BokehNet seeds each: 64 images per method, in each of the two
+modes (with and without tiles; the two are never mixed). The protocol, the
 metrics and the success rule were written and committed before the test scenes were opened. The primary number
 is the median of |r − r\*| over the valid texture patches of an image, then the mean over seeds, lens settings
 and scenes, with a 95% bootstrap interval over the eight scenes. Applied to Blender's own picture, the same ruler
@@ -762,10 +770,12 @@ reads 0.08 px, so the errors below are BokehNet's.
 
 | | Blur error, px [95% interval] | Change against none | Bias, px | LPIPS (objects) |
 | --- | --- | --- | --- | --- |
-| No correction | 2.28 [1.96, 2.60] | – | +2.50 | 0.096 |
-| Card-curve A | 1.61 [1.29, 1.93] | −30% [−39, −22] | +1.73 | 0.094 |
-| **Scene-curve A** | **0.89 [0.72, 1.09]** | **−61% [−67, −55]** | +0.51 | 0.097 |
-| B (first form) | 1.57 [1.09, 2.10] | −31% [−52, −4] | −1.04 | 0.132 |
+| No correction | 2.28 [1.95, 2.60] | – | +2.50 | 0.096 |
+| Card-curve A | 1.61 [1.28, 1.92] | −30% [−39, −22] | +1.73 | 0.094 |
+| **Scene-curve A** | **0.89 [0.70, 1.10]** | **−61% [−68, −54]** | +0.51 | 0.097 |
+| B (first form) | 1.57 [1.09, 2.10] | −31% [−53, −7] | −1.04 | 0.132 |
+
+The interval of the change is a bootstrap over scenes of the change of the means, the number the column prints.
 
 **The curve fitted on varied scenes holds up.** It removes 61% of the error on scenes it never saw, in every one
 of the eight scenes, and the interval excludes the 30% the proposal asked for. The card curve does about half as
@@ -775,8 +785,10 @@ spread between images (Figure 42).
 
 ![Measured against wanted blur](figures/phase5_scatter.png)
 
-**Figure 42.** Measured against wanted blur for the valid patches of all 64 images per method. The dense column at
-about 26 px is the background photo, whose wanted blur is that of a point at infinity.
+**Figure 42.** Measured against wanted blur for the valid patches of all 64 images per method; top row without
+tiles, bottom row with tiles. The dense column at about 26 px is the background photo, whose wanted blur is that of a
+point at infinity. With tiles the same wanted blur is drawn anywhere between about 10 and 35 px, depending on what else
+lies in the tile.
 
 **B does not carry over.** The network that won offline and lost in the validation loop loses again: its error is
 1.57 px against 0.89 px for the curve alone, it is worse than the curve in five of the eight scenes, it
@@ -816,7 +828,54 @@ curves, and 14% with B. About one light in five becomes a disc whatever the map 
 cropped on a close-up (middle); wanted blur, and the error per valid patch (bottom). The small bright lights of
 Blender's picture are gone in every output.
 
-*With tiles: the four methods that exist (no correction, card-curve A, anchor A, tile-aware A) are running on the same scenes; this section will be completed when they finish.*
+**With tiles.** The same eight scenes, lens settings and seeds, now in BokehNet's default tiled mode, with five rows: no
+correction, the card-curve A, the anchor A, the tile-aware A (the A we chose for this mode), and the tiled B, the
+forward model that sits on the tile model.
+
+| | Blur error, px [95% interval] | Change against none | Bias, px | LPIPS (objects) |
+| --- | --- | --- | --- | --- |
+| No correction | 3.54 [2.54, 4.54] | – | −2.64 | 0.107 |
+| Card-curve A | 2.87 [2.36, 3.33] | −19% [−35, +13] | −0.37 | 0.119 |
+| Anchor A | 2.51 [1.86, 3.15] | −29% [−54, +12] | +2.65 | 0.119 |
+| Tile-aware A | 3.19 [2.39, 3.99] | −10% [−39, +42] | +1.87 | 0.124 |
+| **B (forward model)** | **2.25 [1.69, 2.89]** | **−36% [−52, −16]** | −0.14 | 0.109 |
+
+**Tiles cost accuracy, and the tile corrections do not clearly pay it back.** With tiles the uncorrected model is
+off by 3.54 px, against 2.28 px without, and it under-blurs (−2.64 px) where the untiled model over-blurs. The three
+corrections that come from the tile analysis improve it by 10 to 29%, but their intervals include zero, and none
+reaches the 30% the proposal asked for. Each helps in five or six of the eight scenes and hurts in two,
+`desk_with_lamp` and `kitchen_counter`, where the plain model is already within 1.5 px; there the tile-aware A is
+worse by 239% and 90%. All three overshoot (bias +1.9 to +2.7 px for the anchor and tile-aware A), they raise LPIPS on
+objects (0.119 to 0.124 against 0.107), and at focus 4 m the tile-aware A is worse than doing nothing (2.28 against
+1.67 px). The sharp anchors themselves are cheap: against the card curve they cost 0.01 dB of PSNR on the whole image
+and 0.36 dB on objects.
+
+**B is the only correction that beats doing nothing with an interval clear of zero.** It removes 36% of the error
+(−52 to −16%), it has almost no bias (−0.14 px), and its images are not further from Blender's (LPIPS 0.109 on
+objects, 0.100 on the whole image against 0.112). It beats the tile-aware A it was built on, in all eight scenes
+(−29%, interval −42 to −15%); against the anchor A it cannot be told apart (−10%, interval −34 to +30%). By band of
+wanted blur it wins only at 13–30 px (2.83 against 4.21 px for no correction); at 2–13 px the plain map is best (1.72
+against 2.03 px), as the validation loop had shown.
+
+**Where the gain comes from.** Split by what the patch lies on, the result changes. On object patches no tiled
+correction clearly helps: no correction 2.20 px, B 2.08 px (−6%, interval −48 to +57%), and the three A's are worse
+(+39% to +53%). On the background photo, which holds 63% of the patches, no correction is at 3.59 px and B at 2.44 px
+(−32%, interval −45 to −12%; the anchor A is at 2.68 px). So the 36% is mostly a gain on the background photo, one
+wanted blur far behind the focus; whether it carries to objects, or comes from what B was trained on (Section 7), the
+test cannot say.
+
+![One scene, tiled](figures/phase5_once_tiled.png)
+
+**Figure 44.** One test scene, one lens setting, with tiles (B is not drawn in this figure). The plain model is off by
+10.8 px over the whole wall (the error map is saturated); the three A's bring it down to 4.4–6.8 px, at the price of
+a higher LPIPS (0.141 to 0.208 against 0.120).
+
+**Point lights, again.** Blender shows 97% of the lights as discs; with tiles the outputs show 18% (no correction),
+21%, 16%, 20% and 19% (B). No map changes it.
+
+**Against the success rule.** Without tiles, the scene-curve A passes the first two points (−61%, LPIPS unchanged)
+and B fails the third. With tiles, no A passes the 30% point, the A's fail the LPIPS point on objects, and B passes
+the LPIPS point and beats the tile-aware A.
 
 ## 6. Discussion
 
@@ -858,7 +917,11 @@ meant to do this, but its middle band has no data above D ≈ 20, exactly where 
 - **One seed per closed-loop run.** The run-to-run offsets may partly be seed effects, which we did not separate.
 - **The tiled corrections were developed and tested on the same 4 calibration scenes** of flat, textured planes.
   The untiled scene-curve A was checked on separate validation scenes, and then on the eight held-out test scenes
-  (Section 5.6). The tiled corrections have not yet been evaluated there.
+  (Section 5.6). The tiled corrections were evaluated there too, and did not carry over as the calibration suggested:
+  the tile rule's corrections improve the plain model by 10 to 29% with intervals across zero.
+- **Eight test scenes, a background that is 63% of the patches.** The intervals are over eight scenes. The background
+  photo has one wanted blur, so a correction that learns it looks good in the average: tiled B improves the background
+  by 32% and the objects by 6%. Object-only results are reported in Section 5.6, but each rests on the same eight scenes.
 - **The tiled B was not compared with a refitted tile model.** Most of its offline gain comes from D and the tile, not the image, so how much of it a plain refit of the tile model on varied scenes would give is unknown.
 - **Blur up to 56 px only.** All corrections are built and judged for D ≤ 33. On the test scenes only blur up to about 30 px, mostly behind
   the focus plane, has enough valid patches (Section 5.6; a loose-rule check is proposed there).
@@ -877,9 +940,16 @@ tiles. Both remove the planes left sharp and the tile model nearly halves the er
 yet avoids overshooting regions that BokehNet already blurs correctly. Point lights remain out of reach of any correction that only
 changes the map.
 
-**Future work.** Evaluate the chosen corrections on the held-out realistic test scenes, with image quality scores
-(LPIPS, SSIM, PSNR) next to the blur error. Refit the tile model on varied scenes, which would show how much of the tiled B's gain is recalibration, and test the tiled B on the held-out scenes. Extend the corrections to
-stronger lenses and blurs above 56 px.
+On eight held-out realistic scenes, the untiled scene-curve A removes 61% of the blur error and nothing we tried
+adds to it. With tiles the plain model is 55% worse than without (3.54 against 2.28 px) and no correction recovers
+that: the best, the forward model B, reaches 2.25 px, the level of the untiled model with no correction, and does so
+mostly on the background. For a user, the advice is to run the model without tiles when memory allows and apply the
+scene-curve A; with tiles, use B and expect the gain on large surfaces, not on objects.
+
+**Future work.** Refit the tile model on varied scenes, which would show how much of the tiled B's gain is
+recalibration, and why it helps the background more than objects. Read the test with a looser rule on which patches
+count, so that tilted near surfaces are included (Section 5.6). Extend the corrections to stronger lenses and blurs
+above 56 px.
 
 ## References
 

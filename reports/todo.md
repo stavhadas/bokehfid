@@ -304,7 +304,7 @@ Code written and tested on a CPU with made-up scenes: `src/bokehfid/metrics.py`,
       commit and push it. Committed 22 December; the lens names are still checked on the cluster below. The scripts refuse to open `data/scenes/test` until it is committed and unchanged.
 - [x] `reports/response/tile_model.json` is committed (the tiled methods read it from there).
 - [x] Commit and push the Phase 5 code (the jobs' `git pull` needs it).
-- [ ] **Cluster check, no test images opened** (lens names must match the protocol; `lpips` weights must load):
+- [x] **Cluster check, no test images opened** (done 22 December; lens names and `lpips` fine; kept here as the record):
 
   ```bash
   ls ~/bokehfid/data/scenes/test/*/meta.json | wc -l
@@ -318,18 +318,31 @@ Code written and tested on a CPU with made-up scenes: `src/bokehfid/metrics.py`,
   ```bash
   runai-bgu submit python -n lpips-check -c 8 -m 64Gi -g 1 --conda bokehfid --backoff-limit 0 -- "cd ~/bokehfid && git pull && source jobs/env.sh && export OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 && pip install lpips && python -c 'import lpips; lpips.LPIPS(net=\"alex\"); print(\"lpips ok\")'"
   ```
-- [ ] **After the protocol is committed.** One scene first, and look at the figure (untiled, then tiled):
+- [x] **After the protocol is committed.** One scene first, and look at the figure (untiled, then tiled; done):
 
   ```bash
   runai-bgu submit python -n eval-once-u -c 8 -m 64Gi -g 1 --conda bokehfid --backoff-limit 0 -- "cd ~/bokehfid && git pull && source jobs/env.sh && export OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 && bash jobs/eval_phase5.sh once --scene <scene-id> --config f1.5_N1.8 --seed 0 --mode untiled"
   ```
-- [ ] **Untiled evaluation** (4 methods, 256 runs, about 4.3 GPU-hours; does not wait for tiled B; resumable):
+- [x] **Untiled evaluation** (4 methods, 256 runs, about 4.3 GPU-hours; done 23 December):
 
   ```bash
   runai-bgu submit python -n eval-untiled -c 8 -m 64Gi -g 1 --conda bokehfid --backoff-limit 0 -- "cd ~/bokehfid && git pull && source jobs/env.sh && export OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 && bash jobs/eval_phase5.sh run --mode untiled"
   ```
-- [ ] **Tiled evaluation**: the 4 methods that exist now can run; B is added by running the same command again once Phase 4
-      delivers it (tiled B is not wired into `evaluation.py` yet: `load_resources` raises `NotImplementedError`).
+- [x] **Tiled evaluation** (done 23 December): the 4 methods without B (`p5-tiled-2`, 256 runs, about 9 GPU-hours), then B
+      alone once Phase 4 delivered it (64 runs, 138 minutes). The B command, kept as the record:
+
+  ```bash
+  runai-bgu submit python -n p5-tiledb -c 8 -m 64Gi -g 1 --conda bokehfid --backoff-limit 0 -- "cd ~/bokehfid && git pull && source jobs/env.sh && export OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 && bash jobs/eval_phase5.sh run --mode tiled --method B --tiled-b"
+  ```
+- [x] **Phase 5 results, both modes**: drafted by Claude in [phase5.md](checkpoints/phase5.md) ("Results") and in the paper (Section 5.6),
+      table in [phase5_table.md](phase5_table.md).
+- [ ] **You, Phase 5 [You] steps:** read the two drafts and correct them (the one-scene figures, the answers to Step 5); write the
+      one-sentence conclusion and the reflection questions; go through the exit checklist. Look at `phase5_grid.png` (untiled; the tiled grid
+      is looked at, see phase5.md).
+- [ ] **Decide:** is the tiled finding (B helps the background, not the objects) enough as it stands, or do we want the loose-rule
+      version (below) to see tilted near surfaces? Also whether to add B to the tiled one-scene figure (about 2 GPU-minutes).
+- [ ] **Checkpoint 5 and the Notion pages**, when you say "Checkpoint 5": real lens names, one patch per image in the 30-56 px band,
+      63% background patches, final run counts and times (about 16 GPU-hours for all of Phase 5).
 - [ ] **Optional, decide when reading the paper: a loose-rule version of the blur metric** (paper.md, Section 5.6 callout). Students decide:
       whether to do it, the one setting (proposed: D may vary 20% inside a patch and 25% in the blur's reach), the control
       threshold (Blender's GT read the same way under about 0.5 px), and the bands. Then Claude writes the re-analysis script

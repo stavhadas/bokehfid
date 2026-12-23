@@ -40,6 +40,20 @@ def fake_results(tmp_path):
     return pd.DataFrame(rows)
 
 
+def test_change_interval_matches_the_change_of_the_means():
+    # tiled B in Phase 5: better in most scenes, +58% in one scene whose baseline is already small.
+    base = np.array([5.75, 1.52, 4.52, 1.52, 2.92, 4.31, 4.39, 3.38])
+    method = np.array([4.29, 2.41, 2.11, 1.54, 1.64, 2.37, 1.18, 2.46])
+    point = 100 * (method.mean() / base.mean() - 1)
+    low, high = summ.bootstrap_change(method, base, np.random.default_rng(0))
+    assert low < point < high
+    assert high < 5  # the mean of per-scene percentages would be pulled up by the small baselines
+    per_scene_mean = np.mean(100 * (method / base - 1))
+    assert per_scene_mean > point + 5  # the two definitions really differ here
+    assert summ.bootstrap_change(method[:1], base[:1], np.random.default_rng(0))[0] != summ.bootstrap_change(
+        method[:1], base[:1], np.random.default_rng(0))[0]  # one scene: nan
+
+
 def test_summary_numbers_and_files(tmp_path):
     data = fake_results(tmp_path)
     df = data[data["mode"] != "gt"]

@@ -22,6 +22,22 @@
 
 Background: [paper.md](paper.md). Next jobs and their commands: [todo.md](todo.md).
 
+## Wednesday, 23 December
+
+### Result: the final test on the 8 held-out scenes, both modes (Phase 5)
+
+- **Runs:** 8 scenes × 4 lenses × 2 seeds; untiled 4 methods (256 runs), tiled 5 methods (320 runs, tiled B added after Phase 4).
+  About 16 GPU-hours in all. Details: [phase5.md](checkpoints/phase5.md), [table](phase5_table.md), paper Section 5.6.
+- **Untiled:** the scene-curve A removes 61% of the blur error (2.28 → 0.89 px, interval −68 to −54%); B (first form) does not beat it.
+- **Tiled:** the plain model is worse (3.54 px against 2.28). The three tile-rule A's improve it by 10-29% with intervals across 0
+  (tile-aware A −10%: the 30% rule is not met). Tiled B is the only one clearly better than doing nothing: 2.25 px, −36% [−52, −16],
+  and better than the tile-aware A in all 8 scenes. But on object pixels alone B is −6% (the gain is on the background photo, 63% of
+  the patches).
+- **Lights:** about one light in five becomes a disc in every method (GT 97%).
+- **Fix to the table:** the "vs none" interval is now a bootstrap of the change of the means (before, the mean of per-scene
+  percentages, which two scenes with small baselines pulled up); untiled values moved by 1-2 points.
+- **For you:** read the drafts in phase5.md and the paper and correct them; one-sentence conclusion and reflection questions are yours.
+
 ## Tuesday, 22 December
 
 ### Phase 5 preparation (code and protocol draft; nothing opened, nothing run on a GPU)

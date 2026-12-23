@@ -10,7 +10,8 @@ How the numbers are aggregated (protocol, reports/checkpoints/phase5.md): each r
 median over its valid patches; then the mean over seeds and over the lens settings of a scene; then the
 mean over scenes. The 95% interval is a bootstrap over scenes (the unit that is independent). The
 "+- seeds" column is the standard deviation, over seeds, of the all-scenes mean. "vs none" is the
-change of the mean against the same mode's no-correction row, with a paired bootstrap interval.
+change of the mean against the same mode's no-correction row; its interval resamples the scenes in
+pairs and recomputes that same change of the means (not the mean of per-scene percentages).
 """
 import argparse
 import sys
@@ -38,6 +39,28 @@ COLUMNS = [("all_median_abs_px", "blur error, median |r - r*| (px)"),
            ("ssim_masked", "SSIM (object)"), ("ssim_full", "SSIM (whole)"),
            ("psnr_masked", "PSNR (object, dB)"), ("psnr_full", "PSNR (whole, dB)"),
            ("lights_share_blurred", "lights blurred")]
+
+
+def bootstrap_change(values: np.ndarray, base: np.ndarray, rng) -> tuple[float, float]:
+    """95% interval of 100 * (mean(values) / mean(base) - 1), resampling scenes in pairs.
+
+    It is the interval of the same number the table prints as "vs none" (change of the means), not of
+    the mean of per-scene percentage changes. Those differ when a scene's baseline is small: a 1 px
+    loss on a 1.5 px baseline is +66% there and would pull the second number up.
+    """
+    values, base = np.asarray(values, dtype=float), np.asarray(base, dtype=float)
+    keep = ~(np.isnan(values) | np.isnan(base))
+    values, base = values[keep], base[keep]
+    if len(values) < 2:
+        return (np.nan, np.nan)
+    draws = rng.integers(0, len(values), (BOOTSTRAP, len(values)))
+    denominator = base[draws].mean(axis=1)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        change = 100 * (values[draws].mean(axis=1) / denominator - 1)
+    change = change[np.isfinite(change)]
+    if len(change) < BOOTSTRAP // 2:
+        return (np.nan, np.nan)
+    return tuple(np.percentile(change, (2.5, 97.5)))
 
 
 def per_scene(df: pd.DataFrame, column: str) -> pd.DataFrame:
@@ -74,8 +97,8 @@ def summarize(df: pd.DataFrame, seed: int = 0) -> pd.DataFrame:
                 base = per_scene(none, column).mean(axis=1).reindex(by_scene.index)
                 diff = (by_scene - base).to_numpy()
                 row[column + "_vs_none_pct"] = 100 * (by_scene.mean() / base.mean() - 1)
-                ratio = 100 * (by_scene.to_numpy() / base.to_numpy() - 1)
-                row[column + "_vs_none_lo"], row[column + "_vs_none_hi"] = bootstrap_ci(ratio, rng)
+                row[column + "_vs_none_lo"], row[column + "_vs_none_hi"] = bootstrap_change(
+                    by_scene.to_numpy(), base.to_numpy(), rng)
                 row[column + "_diff_mean"] = diff.mean()
         rows.append(row)
     return pd.DataFrame(rows)
