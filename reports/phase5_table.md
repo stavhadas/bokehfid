@@ -4,12 +4,12 @@ Mean over scenes of the per-scene mean over seeds and lenses; 95% bootstrap inte
 
 | mode | method | runs | blur error px [95% CI] | +- seeds | vs none | rel. error | bias px | LPIPS obj / whole | SSIM obj / whole | PSNR obj / whole | lights blurred |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| untiled | none | 64 | 2.28 [1.94, 2.60] | 0.25 | - | 0.144 | 2.50 | 0.096 / 0.090 | 0.944 / 0.947 | 32.1 / 31.1 | n/a |
-| untiled | A_card | 64 | 1.61 [1.29, 1.93] | 0.16 | -30% [-39, -22] | 0.113 | 1.73 | 0.094 / 0.086 | 0.943 / 0.948 | 32.2 / 31.2 | n/a |
-| untiled | A_scene | 64 | 0.89 [0.71, 1.08] | 0.03 | -61% [-67, -55] | 0.072 | 0.51 | 0.097 / 0.086 | 0.942 / 0.948 | 32.4 / 31.4 | n/a |
-| untiled | B | 64 | 1.57 [1.07, 2.08] | 0.08 | -31% [-52, -5] | 0.119 | -1.04 | 0.132 / 0.111 | 0.928 / 0.937 | 31.8 / 30.9 | n/a |
+| untiled | none | 64 | 2.28 [1.96, 2.60] | 0.25 | - | 0.144 | 2.50 | 0.096 / 0.090 | 0.944 / 0.947 | 32.1 / 31.1 | 0.20 |
+| untiled | A_card | 64 | 1.61 [1.29, 1.93] | 0.16 | -30% [-39, -22] | 0.113 | 1.73 | 0.094 / 0.086 | 0.943 / 0.948 | 32.2 / 31.2 | 0.18 |
+| untiled | A_scene | 64 | 0.89 [0.72, 1.09] | 0.03 | -61% [-67, -55] | 0.072 | 0.51 | 0.097 / 0.086 | 0.942 / 0.948 | 32.4 / 31.4 | 0.17 |
+| untiled | B | 64 | 1.57 [1.09, 2.10] | 0.08 | -31% [-52, -4] | 0.119 | -1.04 | 0.132 / 0.111 | 0.928 / 0.937 | 31.8 / 30.9 | 0.14 |
 
-**Reference row (Blender's GT through the same ruler, the floor for any method):** blur error 0.08 px over 8 scenes.
+**Reference row (Blender's GT through the same ruler, the floor for any method):** blur error 0.08 px over 8 scenes; lights blurred 0.97.
 
 ## Blur error by band of wanted blur (median |r - r*|, px)
 

@@ -248,11 +248,15 @@ def main(argv=None):
     parser.add_argument("--csv", type=Path, help="default: <out>/results.csv")
     parser.add_argument("--table", type=Path, default=REPO_ROOT / "reports" / "phase5_table.md")
     parser.add_argument("--figures", type=Path, default=REPO_ROOT / "reports" / "figures")
+    parser.add_argument("--mode", choices=["untiled", "tiled"], action="append",
+                        help="only these modes (default: all that have runs)")
     parser.add_argument("--grid", action="store_true", help="also the phase5_grid figures (opens the scenes)")
     parser.add_argument("--scene-root", type=Path, default=REPO_ROOT / "data" / "scenes" / "test")
     args = parser.parse_args(argv)
 
     data = pd.read_csv(args.csv or args.out / "results.csv")
+    if args.mode:
+        data = data[data["mode"].isin([*args.mode, "gt"])]
     gt, df = data[data["mode"] == "gt"], data[data["mode"] != "gt"]
     if df.empty:
         sys.exit("results.csv has no method runs yet")
@@ -261,7 +265,11 @@ def main(argv=None):
     args.table.write_text(markdown(summary, gt, df), encoding="utf-8")
     args.figures.mkdir(parents=True, exist_ok=True)
     breakdown_figure(df, args.figures / "phase5_breakdown.png")
-    scatter_figure(args.out, df, args.figures / "phase5_scatter.png")
+    missing = [r for r in df.run_id if not (args.out / r / "patches.npz").is_file()]
+    if missing:
+        print(f"scatter skipped: {len(missing)} runs have no patches.npz (copy them from the cluster)")
+    else:
+        scatter_figure(args.out, df, args.figures / "phase5_scatter.png")
     if args.grid:
         for mode in sorted(set(df["mode"])):
             grid_figure(args.out, args.scene_root, df, mode,

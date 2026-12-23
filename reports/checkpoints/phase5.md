@@ -96,10 +96,10 @@ table `runs/phase5/phase5_table.md`. One-scene figure (`cafe_table`, f1.5 N1.8, 
 
 | method | blur error px [95% CI over scenes] | vs none | bias px | LPIPS obj / whole | PSNR obj / whole |
 | --- | --- | --- | --- | --- | --- |
-| none | 2.28 [1.94, 2.60] | - | +2.50 | 0.096 / 0.090 | 32.1 / 31.1 |
+| none | 2.28 [1.96, 2.60] | - | +2.50 | 0.096 / 0.090 | 32.1 / 31.1 |
 | A, card curve | 1.61 [1.29, 1.93] | -30% [-39, -22] | +1.73 | 0.094 / 0.086 | 32.2 / 31.2 |
-| **A, scene curve** | **0.89 [0.71, 1.08]** | **-61% [-67, -55]** | +0.51 | 0.097 / 0.086 | 32.4 / 31.4 |
-| B (first form) | 1.57 [1.07, 2.08] | -31% [-52, -5] | -1.04 | 0.132 / 0.111 | 31.8 / 30.9 |
+| **A, scene curve** | **0.89 [0.72, 1.09]** | **-61% [-67, -55]** | +0.51 | 0.097 / 0.086 | 32.4 / 31.4 |
+| B (first form) | 1.57 [1.07, 2.08] | -31% [-52, -4] | -1.04 | 0.132 / 0.111 | 31.8 / 30.9 |
 | Blender GT (the ruler's floor) | 0.08 | | | | |
 
 By band of wanted blur (median |r - r*|, px; how many images have a patch there is in "What the numbers cover"):
@@ -110,11 +110,24 @@ Per lens: f 1.5 m 3.62 / 1.19 (none / scene-A), f 4.0 m 0.95 / 0.60; N 1.8 3.06 
 - Of about 370 valid patches per image, **23 are in front of the focus and 349 behind**. Near surfaces tilt in depth, so their patches fail
   the "D nearly constant" rule. The result is a statement about the blur **behind the focus plane**; the front-of-focus check
   the tiled analysis asked for is almost empty.
+- **63% of the valid patches are the HDRI background** (15,175 of 24,181 over the untiled "none" runs). It has one constant r* (a point at
+  infinity, about 26 px), which is the dense column in `reports/figures/phase5_scatter.png`, and "behind the focus" above is mostly that
+  background. The protocol counted background patches (decided 22 December) and said to report an object-only version if it drove a result.
+  It does not change the conclusion. Object patches only (mean over scenes of the per-scene mean, median |r - r*| in px): none 2.29,
+  card-curve A 1.57 (-31%), scene-curve A 1.04 (-55%), B 1.62 (-29%). Background only (7 of 8 scenes have some): 2.45, 1.69, 1.00, 1.74.
+  So the scene-curve A helps both on objects and on the background, a little more on the background. Every image has object
+  patches (64 of 64) and 56 of 64 have background patches.
 - The **30-56 px band has 1 patch per image on average, and any patch in only 6 of 64 images** (10 or more in 2). Its row
   (scene-A 2.48 against card-A 1.89) is **not evidence of anything** and must not be quoted. The test covers wanted blur up to
   about 30 px in practice.
-- **Highlights are not reported.** The code looks for a `spheres` list in the test scenes' `meta.json` and found none (apparently under another name), so no light was measured
-  (the figure shows no light insets, though the GT clearly has blurred lights). To fix before the highlight row can be written.
+- **Highlights (apart from blur size).** The test scenes call their lights `lights` (not `spheres`); the first full run missed them and
+  `scripts/add_highlights.py` filled them in afterwards from the saved outputs. Of the lights the thin lens makes at least twice
+  their sharp size, **Blender's own GT is measured as blurred for 97%** (the ceiling of the method; a few single lights fail), and
+  BokehNet's outputs for **20% (none), 18% (card-curve A), 17% (scene-curve A) and 14% (B)**. BokehNet draws about one light in five as a
+  blurred disc and leaves the rest sharp or erases them; neither correction changes that (it is a mean of per-run shares, no interval; the
+  differences between none and the two A's are small). This confirms Checkpoint 2 on 8 real scenes: a correction of the map cannot make BokehNet
+  draw discs. The "blurred" test counts a disc of at least half the expected size, so a light erased next to a bright background could be counted
+  by mistake; that can only raise these shares.
 - The 32 reference rows say the ruler reads Blender's own blur to 0.08 px here, so the errors above are BokehNet's, not the ruler's.
 
 **The one-scene figure (Claude's two sentences, for the students to replace if they see it differently).** In the cake close-up
@@ -137,8 +150,8 @@ lights are bright discs, and in every BokehNet output they are gone, so highligh
 6. **Honest one sentence (untiled):** untiled BokehNet draws about 2.5 px too much blur, and a curve fitted on varied scenes removes
    most of it (2.28 to 0.89 px, -61%, in 8 scenes it never saw), while a content-aware B adds nothing over that curve.
 
-**Not done / still open for untiled:** the highlight row; the front-of-focus and 30-56 px bands (too few patches to judge); the scatter figure
-(needs `patches.npz` from the cluster); the students' own two sentences on the one-scene figure.
+**Not done / still open for untiled:** the front-of-focus and 30-56 px bands (too few patches to judge); the scatter figure
+(needs `patches.npz` from the cluster); the students' check of the draft above.
 
 ### Tiled
 
