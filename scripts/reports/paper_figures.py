@@ -17,17 +17,20 @@ import pandas as pd
 from matplotlib.patches import FancyArrowPatch, FancyBboxPatch, Rectangle
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "src"))
+sys.path[:0] = [str(ROOT / "src"), str(ROOT / "scripts")]
 
 from bokehfid.io import linear_to_srgb, load_image_float, srgb_to_linear  # noqa: E402
 from bokehfid.measure import DEFAULT_D_GRID, disc_blur, measure_effective_blur  # noqa: E402
 from bokehfid.optics import Camera, coc_diameter_px  # noqa: E402
 from bokehfid.response import ResponseCurve, invert_response  # noqa: E402
+from bokehfid.tiles import axis_weights  # noqa: E402
+from summarize_phase5 import COLORS, LABELS, per_scene, summarize  # noqa: E402
 
 OUT = ROOT / "reports/figures/paper"
 CALIB = ROOT / "data/scenes/calib"
 ONCE = ROOT / "runs/phase3/once"
 SWEEP = ROOT / "runs/phase2/sweep"
+TEST = ROOT / "runs/phase5"
 BLUE, ORANGE, GREEN, GREY = "#2a7de1", "#f07030", "#00a080", "#777777"
 INK = "#222222"
 PALE = {BLUE: "#e3eefb", ORANGE: "#fdebe2", GREEN: "#dff3ee", GREY: "#f0f0f0"}
@@ -126,7 +129,7 @@ def question():
               load_image_float(run / "out_none.png")]
     titles = ["sharp input", f"what a lens does: {row.r_GT:.1f} px of blur",
               f"what BokehNet drew: {row.r_none:.1f} px"]
-    fig, axes = plt.subplots(1, 3, figsize=(11, 3.85), layout="constrained")
+    fig, axes = plt.subplots(1, 3, figsize=(11, 4.1), layout="constrained")
     for ax, image, title in zip(axes, images, titles):
         picture(ax, image[crop], title, 12)
     save(fig, "question")
@@ -271,7 +274,7 @@ def predistortion():
 def data():
     fig = plt.figure(figsize=(11.5, 6.4), layout="constrained")
     top, bottom = fig.subfigures(2, 1)
-    top.suptitle("Calibration: simple scenes for measuring (Phases 1 to 3)", fontsize=12)
+    top.suptitle("Calibration: simple scenes for measuring", fontsize=12)
     items = [("points_00/aif.png", "point lights, sharp"),
              ("points_00/gt_f1.5_N1.8.png", "point lights, Blender's lens"),
              ("texture_00/aif.png", "textured planes"), ("card_00/aif.png", "texture card (bark)"),
@@ -282,7 +285,7 @@ def data():
             size = 256
             image = image.reshape(size, 4, size, 4, 3).max((1, 3))
         picture(ax, image, title, 10)
-    bottom.suptitle("Training: random scenes for Correction B (Phase 4)", fontsize=12)
+    bottom.suptitle("Training and validation: random scenes", fontsize=12)
     for i, ax in enumerate(bottom.subplots(1, 5)):
         sheet = load_image_float(ROOT / f"runs/phase4/browse/train_{i:04d}.png")
         picture(ax, sheet[66:405, 52:391], f"train_{i:04d}", 10)
@@ -331,11 +334,11 @@ def learn_inverse():
     box(ax, 8.0, 3.95, 1.3, 0.8, "the ruler", GREEN)
     box(ax, 10.0, 3.95, 1.8, 0.8, "blur we got: r", GREY)
     box(ax, 2.3, 2.25, 2.2, 0.8, "blur we got: r\n+ image", GREY)
-    box(ax, 5.3, 2.25, 1.9, 0.8, "network C", ORANGE, bold=True)
+    box(ax, 5.3, 2.25, 1.9, 0.8, "network B", ORANGE, bold=True)
     box(ax, 8.0, 2.25, 1.3, 0.8, "guess: $\\hat{D}$", GREY)
     box(ax, 10.0, 2.25, 1.8, 0.8, "loss: how far is\n$\\hat{D}$ from D?", GREY)
     box(ax, 2.3, 0.5, 2.2, 0.8, "blur we want: r*\n+ image", GREY)
-    box(ax, 5.3, 0.5, 1.9, 0.8, "network C\n(trained)", ORANGE, bold=True)
+    box(ax, 5.3, 0.5, 1.9, 0.8, "network B\n(trained)", ORANGE, bold=True)
     box(ax, 8.0, 0.5, 1.3, 0.8, "map to\nask for: $\\hat{D}$", GREY)
     box(ax, 10.0, 0.5, 1.8, 0.8, "BokehNet", BLUE, bold=True)
     for y in (4.35, 2.65, 0.9):
@@ -451,8 +454,207 @@ def one_scene():
     shutil.copyfile(ROOT / "runs/phase4/one_scene/train_0000_0.png", OUT / "one_scene.png")
 
 
+def forward_model():
+    """B's second form (src/bokehfid/forward_net.py): what is trained, and how it is inverted in use."""
+    fig, ax = canvas(12.6, 6.3)
+    ax.text(0.15, 6.0, "1. Train: predict the blur BokehNet draws for a map", fontsize=12, fontweight="bold", va="center")
+    box(ax, 0.2, 4.45, 2.2, 0.9, "map we asked for: D\n(tiled: + lowest D\nin its tiles)", GREY, 10)
+    box(ax, 0.2, 3.35, 2.2, 0.7, "sharp image", GREY)
+    box(ax, 3.3, 4.6, 2.9, 0.8, "baseline, frozen: curve g(D)\n(tiled: the tile model)", BLUE, 10.5)
+    box(ax, 3.3, 3.35, 2.9, 0.8, "U-Net δ, learned\n(starts at zero)", ORANGE, 10.5, bold=True)
+    ax.text(7.05, 4.37, "+", ha="center", va="center", fontsize=20,
+            bbox=dict(boxstyle="circle,pad=0.12", fc="white", ec=INK, lw=1.6))
+    box(ax, 7.75, 3.97, 1.9, 0.8, "predicted blur $\\hat{r}$", GREY)
+    box(ax, 10.3, 3.97, 2.1, 0.8, "loss: how far from\nthe measured r?", GREY, 10.5)
+    arrow(ax, (2.4, 4.98), (3.3, 5.0))
+    arrow(ax, (2.4, 4.6), (3.3, 3.95))
+    arrow(ax, (2.4, 3.65), (3.3, 3.65))
+    arrow(ax, (6.2, 5.0), (6.85, 4.55))
+    arrow(ax, (6.2, 3.75), (6.85, 4.2))
+    arrow(ax, (7.27, 4.37), (7.75, 4.37))
+    arrow(ax, (9.65, 4.37), (10.3, 4.37))
+    ax.text(0.15, 2.65, "2. Use: search for the map whose predicted blur is the wanted one", fontsize=12,
+            fontweight="bold", va="center")
+    box(ax, 0.2, 1.05, 2.2, 0.9, "start from the map\nof Correction A", BLUE, 10.5)
+    box(ax, 3.3, 1.05, 2.0, 0.9, "map D = A's map\n+ smooth change c", GREY, 10.5)
+    box(ax, 6.0, 1.05, 1.9, 0.9, "trained model:\npredicted blur $\\hat{r}$", ORANGE, 10.5)
+    box(ax, 8.55, 1.05, 1.8, 0.9, "compare with\nthe blur we want", GREEN, 10.5)
+    box(ax, 11.0, 1.05, 1.4, 0.9, "BokehNet", BLUE, bold=True)
+    for a, b in ((2.4, 3.3), (5.3, 6.0), (7.9, 8.55), (10.35, 11.0)):
+        arrow(ax, (a, 1.5), (b, 1.5))
+    ax.text(10.67, 1.68, "settled", ha="center", fontsize=10)
+    arrow(ax, (9.45, 1.05), (4.3, 1.05), color=ORANGE, dashed=True, bend=-0.13)
+    ax.text(6.9, 0.2, "change c where they differ (at most 25% of A's D), repeat until it stops moving", ha="center",
+            fontsize=10.5)
+    save(fig, "forward_model")
+
+
+def test_runs():
+    """results.csv of the final test with the median error on object and on background patches."""
+    runs = pd.read_csv(TEST / "results.csv")
+    runs = runs[runs["mode"] != "gt"].reset_index(drop=True)
+    split = {"objects": [], "background": []}
+    for run_id in runs.run_id:
+        with np.load(TEST / run_id / "patches.npz") as p:
+            error, valid, far = np.abs(p["r"] - p["r_star"]), p["valid"], p["background"]
+        for name, keep in (("objects", valid & ~far), ("background", valid & far)):
+            split[name].append(np.median(error[keep]) if keep.any() else np.nan)
+    return runs.assign(**split)
+
+
+def final_result():
+    """The final test: blur error per method, over all patches and split into objects and background."""
+    runs = test_runs()
+    table = summarize(runs).set_index(["mode", "method"])  # the intervals of reports/phase5_table.md
+    modes = {"untiled": ("none", "A_card", "A_scene", "B"),
+             "tiled": ("none", "A_card", "A_anchor", "A_tileaware", "B")}
+    fig, axes = plt.subplots(2, 2, figsize=(12, 7.4), sharex=True, layout="constrained",
+                             gridspec_kw={"height_ratios": (4, 5)})
+    for row, (mode, methods) in zip(axes, modes.items()):
+        for y, method in enumerate(methods):
+            part = runs[(runs["mode"] == mode) & (runs.method == method)]
+            scenes = per_scene(part, "all_median_abs_px").mean(axis=1).to_numpy()
+            low, high = table.loc[(mode, method), ["all_median_abs_px_lo", "all_median_abs_px_hi"]]
+            row[0].plot(scenes, np.full(len(scenes), y + 0.24), "o", ms=5, color=COLORS[method], alpha=0.45, mew=0)
+            row[0].plot([low, high], [y, y], color=COLORS[method], lw=3, solid_capstyle="round")
+            row[0].plot([scenes.mean()], [y], "o", ms=10, color=COLORS[method], mec="white", mew=1.5)
+            row[0].text(scenes.mean(), y - 0.2, f"{scenes.mean():.2f}", ha="center", va="bottom", fontsize=10.5,
+                        fontweight="bold")
+            values = {c: per_scene(part, c).mean(axis=1).mean() for c in ("objects", "background")}
+            row[1].plot(list(values.values()), [y, y], color=COLORS[method], lw=2, alpha=0.5)
+            for (name, value), marker, face in zip(values.items(), "os", (COLORS[method], "white")):
+                row[1].plot([value], [y], marker, ms=9, mfc=face, mec=COLORS[method], mew=2)
+                right = value == max(values.values())
+                row[1].text(value + (0.13 if right else -0.13), y, f"{value:.2f}", va="center", fontsize=10.5,
+                            ha="left" if right else "right")
+            print(f"  {mode} {method}: {scenes.mean():.2f} [{low:.2f}, {high:.2f}], "
+                  + ", ".join(f"{k} {v:.2f}" for k, v in values.items()))
+        for ax in row:
+            ax.set_yticks(range(len(methods)), [LABELS[m] for m in methods])
+            ax.set(ylim=(len(methods) - 0.5, -0.6), xlim=(0, 6))
+            ax.grid(axis="x")
+            ax.spines["left"].set_visible(False)
+            ax.tick_params(axis="y", length=0)
+        row[0].set_title(f"{mode}: all patches", loc="left", fontsize=12)
+        row[1].set_title(f"{mode}: objects against background", loc="left", fontsize=12)
+    for ax in axes[1]:
+        ax.set_xlabel("blur error, median |r − r*| (px)")
+    marks = dict(ls="", color=INK, ms=8)
+    axes[0][0].legend([plt.Line2D([], [], marker="o", **marks), plt.Line2D([], [], color=INK, lw=3),
+                       plt.Line2D([], [], marker="o", alpha=0.45, ls="", color=INK, ms=5)],
+                      ["mean", "95% interval", "one scene"], frameon=False, loc="lower right", fontsize=10)
+    axes[0][1].legend([plt.Line2D([], [], marker="o", **marks),
+                       plt.Line2D([], [], marker="s", mfc="white", mew=2, **marks)],
+                      ["objects", "background photo"], frameon=False, loc="lower right", fontsize=10)
+    save(fig, "final_result")
+
+
+def lowest_in_tile(r_star):
+    """The lowest wanted blur in each patch's tiles (2nd percentile, blended), from the 31 x 31 patch grid."""
+    centres = np.arange(31) * 32 + 32.0
+    weights = axis_weights(centres, TILE_STARTS)
+    inside = [(centres >= start) & (centres < start + TILE) for start in TILE_STARTS]
+    total, weight = np.zeros((31, 31)), np.zeros((31, 31))
+    for j in range(3):
+        for i in range(3):
+            w = weights[j][:, None] * weights[i][None, :]
+            total += w * np.percentile(r_star[np.ix_(inside[j], inside[i])], 2)
+            weight += w
+    return total / weight
+
+
+def blur_maps(scene="living_room_corner", config="f1.5_N1.8", seed=0):
+    """Measured blur per patch on one test scene, both modes."""
+    def grids(mode, method):
+        with np.load(TEST / f"{scene}_{config}_{mode}_{method}_s{seed}" / "patches.npz") as p:
+            r_star = p["r_star"].reshape(31, 31)
+            return r_star, np.where(p["valid"], p["r"], np.nan).reshape(31, 31)
+    wanted, _ = grids("untiled", "none")
+    panels = [("wanted blur r*", wanted)]
+    for mode, method in (("untiled", "none"), ("untiled", "A_scene"), ("tiled", "none"),
+                         ("tiled", "A_anchor"), ("tiled", "B")):
+        panels.append((f"{mode},\n{LABELS[method]}", grids(mode, method)[1]))
+    fig, axes = plt.subplots(1, 6, figsize=(14, 3.1), layout="constrained")
+    cmap = plt.get_cmap("Blues").copy()
+    cmap.set_bad("#e9e9e9")
+    for ax, (title, grid) in zip(axes, panels):
+        shown = ax.imshow(grid, cmap=cmap, vmin=0, vmax=45, extent=(16, 1008, 1008, 16))
+        ax.set_title(title, fontsize=11)
+        ax.set(xticks=[], yticks=[])
+        if title.startswith("tiled"):
+            for edge in (448, 512):
+                ax.axvline(edge, color=ORANGE, ls="--", lw=1.1)
+                ax.axhline(edge, color=ORANGE, ls="--", lw=1.1)
+    fig.colorbar(shown, ax=axes, label="blur (px)", shrink=0.8, pad=0.01)
+    save(fig, "blur_maps")
+
+
+def tile_rule_test():
+    """Does the tile rule hold on the test scenes? Uncorrected runs, valid patches that want 8 px or more."""
+    runs = test_runs()
+    names = ("something sharp\nin the tile", "in between", "nothing sharp\nin the tile")
+    rows = []
+    for run in runs[runs.method == "none"].itertuples():
+        with np.load(TEST / run.run_id / "patches.npz") as p:
+            r_star, keep = p["r_star"], p["valid"] & (p["r_star"] >= 8)
+            q = lowest_in_tile(r_star.reshape(31, 31)).ravel() / np.maximum(r_star, 1e-3)
+            rows.append(pd.DataFrame({"mode": run.mode, "band": np.digitize(q, (0.3, 0.7))[keep],
+                                      "ratio": (p["r"] / np.maximum(r_star, 1e-3))[keep]}))
+    data = pd.concat(rows)
+    fig, axes = plt.subplots(1, 2, figsize=(10.5, 4.1), sharey=True, layout="constrained")
+    for ax, mode in zip(axes, ("tiled", "untiled")):
+        for band in range(3):
+            ratio = data[(data["mode"] == mode) & (data.band == band)].ratio
+            low, q1, mid, q3, high = np.percentile(ratio, (5, 25, 50, 75, 95))
+            ax.plot([band, band], [low, high], color=BLUE, lw=1.5)
+            ax.add_patch(Rectangle((band - 0.22, q1), 0.44, q3 - q1, fc=PALE[BLUE], ec=BLUE, lw=1.5, zorder=2))
+            ax.plot([band - 0.22, band + 0.22], [mid, mid], color=BLUE, lw=3, zorder=3)
+            ax.text(band + 0.27, mid, f"{mid:.2f}", va="center", fontweight="bold",
+                    bbox=dict(fc="white", ec="none", pad=1.5))
+            ax.text(band, 0.04, f"{len(ratio):,} patches", ha="center", fontsize=9.5, color="0.35")
+            print(f"  {mode} band {band}: median {mid:.2f}, quartiles {q1:.2f}-{q3:.2f}, n {len(ratio)}")
+        ax.axhline(1, color=INK, ls=":", lw=1.4)
+        ax.set_xticks(range(3), names)
+        ax.set(xlim=(-0.5, 2.65), ylim=(0, 1.8), title=mode)
+        ax.grid(axis="y")
+    axes[0].set_ylabel("measured / wanted blur (1 = perfect)")
+    save(fig, "tile_rule_test")
+
+
+def closeups(size=200):
+    """Test-scene crops of every kind of method (pictures from scripts/reports/phase5_closeup_panels.py)."""
+    import json
+
+    columns = [("sharp", "sharp input"), ("GT", "Blender"), ("none", "no correction"), ("A", None), ("B", "B")]
+    for folder in sorted((TEST / "closeups").glob("*/")):
+        scene, best = folder.name, {"untiled": "A_scene", "tiled": "A_tileaware"}
+        errors = {}
+        for mode, a in best.items():
+            for key in ("none", a, "B"):
+                with np.load(TEST / f"{scene}_f1.5_N1.8_{mode}_{key}_s0" / "patches.npz") as p:
+                    errors[mode, key] = np.where(p["valid"], np.abs(p["r"] - p["r_star"]), np.nan)
+        # The texture crop: the valid patch where the tiled correction changes the error the most.
+        change = np.abs(errors["tiled", "none"] - errors["tiled", "A_tileaware"])
+        row, col = np.unravel_index(np.nanargmax(change), (31, 31))
+        light = max(json.loads((folder / "lights.json").read_text(encoding="utf-8")), key=lambda s: s["coc_px"])
+        spots = {"texture": (col * 32 + 32, row * 32 + 32), "light": light["center_px"]}
+        fig, axes = plt.subplots(4, 5, figsize=(11, 9.2), layout="constrained")
+        for i, (what, mode) in enumerate((w, m) for w in spots for m in best):
+            x0, y0 = (int(np.clip(c - size / 2, 0, 1024 - size)) for c in spots[what])
+            for ax, (key, title) in zip(axes[i], columns):
+                key = best[mode] if key == "A" else key
+                name = key if key in ("sharp", "GT") else f"{mode}_{key}"
+                title = title or LABELS[key]
+                if (mode, key) in errors:
+                    title += f"\n{np.nanmedian(errors[mode, key]):.1f} px off"
+                picture(ax, load_image_float(folder / f"{name}.png")[y0:y0 + size, x0:x0 + size], title, 10.5)
+            axes[i][0].set_ylabel(f"{what}, {mode}", fontsize=11)
+        save(fig, f"closeups_{scene}")
+
+
 FIGURES = [system, question, lens, blur_vs_depth, bokehnet, tiles, predistortion, data, ruler,
-           learn_inverse, unet, texture_strip, closed_loop_errors, timeline, one_scene]
+           learn_inverse, unet, texture_strip, closed_loop_errors, timeline, one_scene, forward_model,
+           final_result, blur_maps, tile_rule_test, closeups]
 
 
 if __name__ == "__main__":

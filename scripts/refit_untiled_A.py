@@ -57,12 +57,12 @@ def figure(train: pd.DataFrame, card: ResponseCurve, curve: ResponseCurve, path:
     top = curve.meta["D_top"]
     D = np.linspace(0, max(curve.iso_x[-1], card.iso_x[-1]), 400)
     axis.plot(D, 2 * D, ":", color=INK, lw=1.5, label="perfect (r = 2D)")
-    axis.plot(D, refit.predicted_r(card, D), color=GREY, lw=2, label="card curve (today's A)")
+    axis.plot(D, refit.predicted_r(card, D), color=GREY, lw=2, label="card curve")
     inside = D <= top
     axis.plot(D[inside], refit.predicted_r(curve, D[inside]), color=ORANGE, lw=2.2,
-              label="new curve, fitted on the scenes")
+              label="scene curve, fitted on the training scenes")
     axis.plot(D[~inside], refit.predicted_r(curve, D[~inside]), "--", color=ORANGE, lw=2.2,
-              label="new curve above the data (card shape, scaled)")
+              label="scene curve above the data (card shape, scaled)")
     axis.axvline(top, color=INK, lw=0.8, alpha=0.5)
     axis.annotate(f"end of the data, D = {top:g}", (top, 0.04), xycoords=("data", "axes fraction"),
                   xytext=(4, 0), textcoords="offset points", fontsize=9, color=INK)

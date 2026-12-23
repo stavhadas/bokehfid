@@ -28,12 +28,12 @@ fig, (left, right) = plt.subplots(1, 2, figsize=(11.5, 5))
 left.plot(knot_D, knot_r, "o-", color=GREEN, lw=2.2, ms=5, label="measured curve c, r = g(D)")
 left.plot([0, D_max], [0, 2 * D_max], "--", color=GRAY, label="what the units promise, r = 2D")
 left.set(xlim=(0, D_max), ylim=(0, 80), xlabel="requested D", ylabel="measured blur r (px)",
-         title="Phase 2: what BokehNet does")
+         title="Measured: what BokehNet does")
 right.plot(r, correct_A(r, curve), color=GREEN, lw=2.2, label="Correction A, D = g⁻¹(r*)")
 right.plot(knot_r, knot_D, "o", color=GREEN, ms=5)
 right.plot(r, correct_none(r), "--", color=GRAY, label="no correction, D = r*/2")
 right.set(xlim=(0, 80), ylim=(0, D_max), xlabel="desired blur r* (px)", ylabel="requested D",
-          title="Phase 3: what we ask for (axes swapped)")
+          title="Correction A: what we ask for (axes swapped)")
 for ax in (left, right):
     ax.legend(frameon=False, loc="upper left")
     ax.grid(color="0.9")

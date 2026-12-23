@@ -136,7 +136,7 @@ def main():
     for i, value in enumerate(values[::-1]):
         bars.text(value + 0.08, i, f"{value:.1f} px", va="center")
     bars.set(xlabel="mean error per plane (px)", xlim=(0, 5.4),
-             title="Error that would remain (predicted, not yet run)")
+             title="Error that would remain at best (predicted)")
     for axis in (dots, bars):
         axis.spines[["top", "right"]].set_visible(False)
         axis.set_axisbelow(True)
